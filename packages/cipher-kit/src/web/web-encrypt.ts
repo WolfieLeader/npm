@@ -10,7 +10,9 @@ import {
   bytesToStr,
 } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
-import { GCM_IV_LENGTH, GCM_TAG_BYTES } from "~/helpers/consts.js";
+import { GCM_IV_LENGTH, GCM_TAG_BYTES, STRING_ENVELOPE_VERSION } from "~/helpers/consts.js";
+import { $buildEnvelopeAad, $parseKeyringStringEnvelope, ENVELOPE_DOMAIN } from "~/helpers/envelope.js";
+import type { ParsedKeyringString } from "~/helpers/envelope.js";
 import type { CipherEncoding, DecryptOptions, EncryptOptions } from "~/helpers/types.js";
 import {
   $cipherEncodingErr,
@@ -19,8 +21,12 @@ import {
   matchEncryptedPattern,
 } from "~/helpers/validate.js";
 import { $convertBytesToStr, $convertStrToBytes } from "./web-encode.js";
+import { $isWebKeyring } from "./web-keyring.js";
+import type { WebKeyring } from "./web-keyring.js";
 import { $isWebSecretKey } from "./web-secret-key.js";
 import type { WebSecretKey } from "./web-secret-key.js";
+
+const INVALID_KEY = "Expected a WebSecretKey from webKit.createSecretKey() or a WebKeyring from webKit.createKeyring()";
 
 /** AES-GCM parameters, with `additionalData` only when there is some. */
 function $gcmParams(
@@ -32,9 +38,56 @@ function $gcmParams(
   return aad ? { name, iv, additionalData: aad } : { name, iv };
 }
 
+interface EncryptTarget {
+  readonly key: WebSecretKey;
+  readonly kid: string | null;
+}
+
+function $resolveEncryptTarget(secretKey: WebSecretKey | WebKeyring): Result<EncryptTarget> {
+  const single = $isWebSecretKey(secretKey);
+  if (single !== null) return $ok({ key: single, kid: null });
+  const ring = $isWebKeyring(secretKey);
+  if (ring !== null) {
+    const activeKey = ring.keys[ring.active];
+    if (activeKey !== undefined) return $ok({ key: activeKey, kid: ring.active });
+  }
+  return $err({ message: "web encrypt: Invalid secret key", description: INVALID_KEY });
+}
+
+async function $cipherString(
+  plaintext: Uint8Array<ArrayBuffer>,
+  target: EncryptTarget,
+  outputEncoding: CipherEncoding,
+  aad: Uint8Array<ArrayBuffer> | undefined,
+): Promise<Result<string>> {
+  const effectiveAad =
+    target.kid === null ? aad : $buildEnvelopeAad(ENVELOPE_DOMAIN.strKeyring, target.kid, target.key.algorithm, aad);
+
+  try {
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(GCM_IV_LENGTH));
+    const cipherWithTag = await globalThis.crypto.subtle.encrypt(
+      $gcmParams(target.key, iv, effectiveAad),
+      target.key.key,
+      plaintext,
+    );
+
+    const cipherOnly = cipherWithTag.slice(0, cipherWithTag.byteLength - GCM_TAG_BYTES);
+    const tag = cipherWithTag.slice(cipherWithTag.byteLength - GCM_TAG_BYTES);
+
+    // outputEncoding is validated above, so these encoders cannot fail.
+    const encode = bytesToStr[outputEncoding];
+    const body = `${encode(iv)}.${encode(new Uint8Array(cipherOnly))}.${encode(new Uint8Array(tag))}.`;
+    return $ok(target.kid === null ? body : `${STRING_ENVELOPE_VERSION}.${target.kid}.${body}`);
+  } catch (error) {
+    return $err({ message: "web encrypt: Failed to encrypt data", description: $fmtError(error) });
+  } finally {
+    plaintext.fill(0);
+  }
+}
+
 export async function $encrypt(
   data: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: EncryptOptions,
 ): Promise<Result<string>> {
   // Any well-formed, non-empty string: whitespace is allowed. "" is rejected because its empty
@@ -58,44 +111,71 @@ export async function $encrypt(
   const { aad, error: aadError } = $resolveAdditionalData(options.additionalData, "web encrypt");
   if (aadError) return $err(aadError);
 
-  const injectedKey = $isWebSecretKey(secretKey);
-  if (!injectedKey) {
-    return $err({
-      message: "web encrypt: Invalid secret key",
-      description: "Expected a WebSecretKey created by webKit.createSecretKey()",
-    });
-  }
+  const target = $resolveEncryptTarget(secretKey);
+  if (target.error) return $err(target.error);
 
   const { result, error: encodeError } = $convertStrToBytes(data, "utf8");
   if (encodeError) return $err(encodeError);
 
-  try {
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(GCM_IV_LENGTH));
-    const cipherWithTag = await globalThis.crypto.subtle.encrypt(
-      $gcmParams(injectedKey, iv, aad),
-      injectedKey.key,
-      result,
-    );
+  return $cipherString(result, target, outputEncoding, aad);
+}
 
-    const cipherOnly = cipherWithTag.slice(0, cipherWithTag.byteLength - GCM_TAG_BYTES);
-    const tag = cipherWithTag.slice(cipherWithTag.byteLength - GCM_TAG_BYTES);
+interface RawSegments {
+  readonly iv: string;
+  readonly cipher: string;
+  readonly tag: string;
+}
 
-    // outputEncoding is validated above, so these encoders cannot fail.
-    const encode = bytesToStr[outputEncoding];
-    return $ok(`${encode(iv)}.${encode(new Uint8Array(cipherOnly))}.${encode(new Uint8Array(tag))}.`);
-  } catch (error) {
-    return $err({ message: "web encrypt: Failed to encrypt data", description: $fmtError(error) });
-  } finally {
-    result.fill(0);
+interface ResolvedDecrypt {
+  readonly key: WebSecretKey;
+  readonly segments: RawSegments;
+  readonly aad: Uint8Array<ArrayBuffer> | undefined;
+}
+
+function $resolveDecryptInput(
+  encrypted: string,
+  parsedKeyring: ParsedKeyringString | null,
+  secretKey: WebSecretKey | WebKeyring,
+  aad: Uint8Array<ArrayBuffer> | undefined,
+): Result<ResolvedDecrypt> {
+  const single = $isWebSecretKey(secretKey);
+  if (single !== null) {
+    if (parsedKeyring !== null) {
+      return $err({
+        message: "web decrypt: Versioned ciphertext requires a keyring",
+        description: "Pass a keyring instead of a single secret key to decrypt data with a key ID",
+      });
+    }
+    const [iv = "", cipher = "", tag = ""] = encrypted.split(".", 4);
+    return $ok({ key: single, segments: { iv, cipher, tag }, aad });
   }
+  const ring = $isWebKeyring(secretKey);
+  if (ring === null) return $err({ message: "web decrypt: Invalid secret key", description: INVALID_KEY });
+  if (parsedKeyring === null) {
+    return $err({
+      message: "web decrypt: Keyring requires a versioned ciphertext",
+      description: 'Encrypted data must be in the format "v1.kid.iv.cipher.tag."',
+    });
+  }
+  const found = Object.hasOwn(ring.keys, parsedKeyring.kid) ? ring.keys[parsedKeyring.kid] : undefined;
+  if (found === undefined) {
+    return $err({
+      message: "web decrypt: Unknown key ID",
+      description: "The ciphertext key ID was not found in the keyring",
+    });
+  }
+  const envelopeAad = $buildEnvelopeAad(ENVELOPE_DOMAIN.strKeyring, parsedKeyring.kid, found.algorithm, aad);
+  return $ok({ key: found, segments: parsedKeyring, aad: envelopeAad });
 }
 
 export async function $decrypt(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions,
 ): Promise<Result<string>> {
-  if (!matchEncryptedPattern(encrypted)) {
+  const isLegacy = matchEncryptedPattern(encrypted);
+  const parsedKeyring = isLegacy ? null : $parseKeyringStringEnvelope(encrypted);
+  if (!isLegacy && parsedKeyring === null) {
     return $err({
       message: "web decrypt: Invalid encrypted data format",
       description: 'Encrypted data must be in the format "iv.cipher.tag."',
@@ -114,17 +194,12 @@ export async function $decrypt(
   const { aad, error: aadError } = $resolveAdditionalData(options.additionalData, "web decrypt");
   if (aadError) return $err(aadError);
 
-  const injectedKey = $isWebSecretKey(secretKey);
-  if (!injectedKey) {
-    return $err({
-      message: "web decrypt: Invalid secret key",
-      description: "Expected a WebSecretKey created by webKit.createSecretKey()",
-    });
-  }
+  const resolved = $resolveDecryptInput(encrypted, parsedKeyring, secretKey, aad);
+  if (resolved.error) return $err(resolved.error);
 
-  const parts = $decodeParts(encrypted, inputEncoding);
+  const parts = $decodeParts(resolved.segments, inputEncoding);
   if (parts.error) return $err(parts.error);
-  return $decipher(parts.result, injectedKey, aad);
+  return $decipher(parts.result, resolved.key, resolved.aad);
 }
 
 interface DecodedParts {
@@ -138,13 +213,11 @@ interface DecodedSegments {
   tag: Uint8Array<ArrayBuffer>;
 }
 
-/** Splits `"iv.cipher.tag."` and decodes each segment. */
-function $decodeSegments(encrypted: string, inputEncoding: CipherEncoding): Result<{ result: DecodedSegments }> {
-  // matchEncryptedPattern() already guaranteed three non-empty segments, so the defaults never apply.
-  const [iv = "", cipher = "", tag = ""] = encrypted.split(".", 4);
-  const ivBytes = $convertStrToBytes(iv, inputEncoding);
-  const cipherBytes = $convertStrToBytes(cipher, inputEncoding);
-  const tagBytes = $convertStrToBytes(tag, inputEncoding);
+/** Decodes the `iv`, `cipher`, and `tag` segments with `inputEncoding`. */
+function $decodeSegments(segments: RawSegments, inputEncoding: CipherEncoding): Result<{ result: DecodedSegments }> {
+  const ivBytes = $convertStrToBytes(segments.iv, inputEncoding);
+  const cipherBytes = $convertStrToBytes(segments.cipher, inputEncoding);
+  const tagBytes = $convertStrToBytes(segments.tag, inputEncoding);
 
   if (ivBytes.error || cipherBytes.error || tagBytes.error) {
     return $err({
@@ -155,8 +228,8 @@ function $decodeSegments(encrypted: string, inputEncoding: CipherEncoding): Resu
   return $ok({ result: { iv: ivBytes.result, cipher: cipherBytes.result, tag: tagBytes.result } });
 }
 
-function $decodeParts(encrypted: string, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
-  const decoded = $decodeSegments(encrypted, inputEncoding);
+function $decodeParts(segments: RawSegments, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
+  const decoded = $decodeSegments(segments, inputEncoding);
   if (decoded.error) return $err(decoded.error);
   const { iv: ivB, cipher: cipherB, tag: tagB } = decoded.result;
   if (ivB.byteLength !== GCM_IV_LENGTH) {
@@ -202,7 +275,7 @@ async function $decipher(
 
 export async function $encryptObj<T extends object = Record<string, unknown>>(
   data: T,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: EncryptOptions,
 ): Promise<Result<string>> {
   const { result, error } = $stringifyObj(data);
@@ -212,7 +285,7 @@ export async function $encryptObj<T extends object = Record<string, unknown>>(
 
 export async function $decryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions,
 ): Promise<Result<{ result: T }>> {
   const { result, error } = await $decrypt(encrypted, secretKey, options);

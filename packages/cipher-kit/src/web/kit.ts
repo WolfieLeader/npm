@@ -3,6 +3,7 @@ import type { Result } from "@internal/helpers";
 import { $guardAsync } from "~/helpers/guard.js";
 import type { CreateSecretKeyOptions, DecryptOptions, EncryptOptions } from "~/helpers/types.js";
 import { $decrypt, $decryptObj, $encrypt, $encryptObj } from "./web-encrypt.js";
+import type { WebKeyring } from "./web-keyring.js";
 import { $createSecretKey, $isWebSecretKey } from "./web-secret-key.js";
 import type { WebSecretKey } from "./web-secret-key.js";
 
@@ -67,23 +68,24 @@ export async function createSecretKey(secret: string, options: CreateSecretKeyOp
  */
 export async function tryEncrypt(
   data: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: EncryptOptions = {},
 ): Promise<Result<string>> {
   return $guardAsync("web encrypt", () => $encrypt(data, secretKey, options));
 }
 
 /**
- * Encrypts a UTF-8 string using the provided `WebSecretKey`.
+ * Encrypts a UTF-8 string using the provided `WebSecretKey` or `WebKeyring`.
  *
  * @remarks
- * Output format: `"iv.cipher.tag."` (three dot-separated base64url segments plus trailing dot).
+ * Output format: `"iv.cipher.tag."` for a single `WebSecretKey`, or `"v1.kid.iv.cipher.tag."` for a `WebKeyring`
+ * (where `v1`, `kid`, and the algorithm are authenticated via AES-GCM additional data).
  * Cross-platform compatible — data encrypted on Web can be decrypted on Node and vice versa.
  * AES-GCM uses random 96-bit IVs. Rotate keys before ~2^32 encryptions with the same key to avoid nonce collision.
  *
  * @param data - UTF-8 string to encrypt. Any non-empty, well-formed string is accepted, including whitespace-only
  *   strings. Empty strings and strings with lone UTF-16 surrogates are rejected.
- * @param secretKey - The `WebSecretKey` used for encryption.
+ * @param secretKey - The `WebSecretKey` or `WebKeyring` used for encryption.
  * @param options - Encryption options.
  * @returns The encrypted string.
  * @throws {Error} If the input or key is invalid, or encryption fails.
@@ -96,7 +98,11 @@ export async function tryEncrypt(
  *
  * @see {@link tryEncrypt} Non-throwing variant returning `Result<string>`.
  */
-export async function encrypt(data: string, secretKey: WebSecretKey, options: EncryptOptions = {}): Promise<string> {
+export async function encrypt(
+  data: string,
+  secretKey: WebSecretKey | WebKeyring,
+  options: EncryptOptions = {},
+): Promise<string> {
   const { result, error } = await tryEncrypt(data, secretKey, options);
   if (error) throw new Error($fmtResultErr(error));
   return result;
@@ -110,21 +116,22 @@ export async function encrypt(data: string, secretKey: WebSecretKey, options: En
  */
 export async function tryDecrypt(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions = {},
 ): Promise<Result<string>> {
   return $guardAsync("web decrypt", () => $decrypt(encrypted, secretKey, options));
 }
 
 /**
- * Decrypts a ciphertext string using the provided `WebSecretKey`.
+ * Decrypts a ciphertext string using the provided `WebSecretKey` or `WebKeyring`.
  *
  * @remarks
- * Expects input in the format `"iv.cipher.tag."`.
+ * Expects `"iv.cipher.tag."` for a single `WebSecretKey`, or `"v1.kid.iv.cipher.tag."` for a `WebKeyring`
+ * (automatically selecting `keyring.keys[kid]`).
  * Cross-platform compatible — data encrypted on Node can be decrypted on Web and vice versa.
  *
  * @param encrypted - The encrypted string to decrypt.
- * @param secretKey - The `WebSecretKey` used for decryption.
+ * @param secretKey - The `WebSecretKey` or `WebKeyring` used for decryption.
  * @param options - Decryption options.
  * @returns The decrypted UTF-8 string.
  * @throws {Error} If the input or key is invalid, or decryption fails.
@@ -140,7 +147,7 @@ export async function tryDecrypt(
  */
 export async function decrypt(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions = {},
 ): Promise<string> {
   const { result, error } = await tryDecrypt(encrypted, secretKey, options);
@@ -156,21 +163,21 @@ export async function decrypt(
  */
 export async function tryEncryptObj<T extends object = Record<string, unknown>>(
   obj: T,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: EncryptOptions = {},
 ): Promise<Result<string>> {
   return $guardAsync("web encryptObj", () => $encryptObj(obj, secretKey, options));
 }
 
 /**
- * Encrypts a plain object using the provided `WebSecretKey`.
+ * Encrypts a plain object using the provided `WebSecretKey` or `WebKeyring`.
  *
  * @remarks
  * Only plain objects (POJOs) are accepted; class instances, Maps, Sets, etc. are rejected.
- * Output format: `"iv.cipher.tag."`.
+ * Output format: `"iv.cipher.tag."` for a single key, or `"v1.kid.iv.cipher.tag."` for a keyring.
  *
  * @param obj - Plain object to encrypt.
- * @param secretKey - The `WebSecretKey` used for encryption.
+ * @param secretKey - The `WebSecretKey` or `WebKeyring` used for encryption.
  * @param options - Encryption options.
  * @returns The encrypted string.
  * @throws {Error} If the input or key is invalid, or encryption fails.
@@ -185,7 +192,7 @@ export async function tryEncryptObj<T extends object = Record<string, unknown>>(
  */
 export async function encryptObj<T extends object = Record<string, unknown>>(
   obj: T,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: EncryptOptions = {},
 ): Promise<string> {
   const { result, error } = await tryEncryptObj(obj, secretKey, options);
@@ -201,7 +208,7 @@ export async function encryptObj<T extends object = Record<string, unknown>>(
  */
 export async function tryDecryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions = {},
 ): Promise<Result<{ result: T }>> {
   return $guardAsync("web decryptObj", () => $decryptObj<T>(encrypted, secretKey, options));
@@ -211,10 +218,10 @@ export async function tryDecryptObj<T extends object = Record<string, unknown>>(
  * Decrypts an encrypted JSON string into a plain object.
  *
  * @remarks
- * Expects input in the format `"iv.cipher.tag."`.
+ * Expects `"iv.cipher.tag."` for a single key, or `"v1.kid.iv.cipher.tag."` for a keyring.
  *
  * @param encrypted - The encrypted string.
- * @param secretKey - The `WebSecretKey` used for decryption.
+ * @param secretKey - The `WebSecretKey` or `WebKeyring` used for decryption.
  * @param options - Decryption options.
  * @returns The decrypted object.
  * @throws {Error} If decryption or JSON parsing fails.
@@ -230,7 +237,7 @@ export async function tryDecryptObj<T extends object = Record<string, unknown>>(
  */
 export async function decryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: WebSecretKey,
+  secretKey: WebSecretKey | WebKeyring,
   options: DecryptOptions = {},
 ): Promise<T> {
   const { result, error } = await tryDecryptObj<T>(encrypted, secretKey, options);
@@ -241,4 +248,5 @@ export async function decryptObj<T extends object = Record<string, unknown>>(
 export * from "./kit-encode.js";
 export * from "./kit-hash.js";
 export * from "./kit-hmac.js";
+export * from "./kit-keyring.js";
 export * from "./kit-random.js";

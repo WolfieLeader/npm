@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.3.0
+
+- Adds `encryptBytes`, `decryptBytes`, `tryEncryptBytes` and `tryDecryptBytes` to both kits. They encrypt and decrypt raw `Uint8Array` payloads (including empty and sliced views) without UTF-8 or base64 overhead, take optional `additionalData`, and share one binary wire format across Node and Web (`[version=1, kidLen, kid, iv, ciphertext, tag]`).
+- Adds versioned keyrings with `createKeyring`, `tryCreateKeyring`, `isNodeKeyring` and `isWebKeyring`, plus `getKeyId`, `KEYRING_ENCRYPTED_REGEX` and `matchKeyringEncryptedPattern` across all entry points. `encrypt`, `decrypt`, `encryptObj`, `decryptObj`, `encryptBytes`, `decryptBytes` and their `try*` variants accept a keyring alongside a single key. Encrypting uses `keys[active]` and writes `"v1.kid.iv.cipher.tag."` (or sets `kid` in the binary header) with the envelope version, key ID and algorithm bound as AES-GCM additional data; decrypting selects `keys[kid]`, supporting zero-downtime key rotation and algorithm agility.
+- Tested in headless Chromium (`pnpm browser`) alongside Node.js 20.19 to 26, Bun, Deno 2 and Cloudflare Workers. Documents Chromium's lack of 192-bit AES Web Crypto support, Convex default V8 (`cipher-kit/web-api`) vs `"use node"` (`cipher-kit/node`) usage, and post-quantum symmetric security margins.
+
 ## 4.2.1
 
 - The Web kit's `verifyHmac` and `verifyPassword` compare with the runtime's `crypto.subtle.timingSafeEqual` where one exists, as on Cloudflare Workers, instead of a best-effort JavaScript loop. Results are unchanged.

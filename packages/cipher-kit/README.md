@@ -29,9 +29,9 @@
 
 ## Installation 📦
 
-Requires Node.js 20.19 or later. Tested on Node.js 20.19 to 26, Bun, Deno 2, and Cloudflare Workers (with and without `nodejs_compat`).
+Requires Node.js 20.19 or later. Tested on Node.js 20.19 to 26, Bun, Deno 2, Cloudflare Workers (with and without `nodejs_compat`), and headless Chromium.
 Deployed Workers reject PBKDF2 above 100,000 iterations, so pass `iterations: 100_000` to `hashPassword` and `verifyPassword` there.
-On Deno, the Node kit has no AES-192-GCM, because Deno's `node:crypto` lacks it. The Web kit supports it everywhere.
+On Deno, the Node kit has no AES-192-GCM, because Deno's `node:crypto` lacks it; Chromium browsers also reject 192-bit AES keys in Web Crypto. Use `aes256gcm` (the default) or `aes128gcm` for full cross-runtime support.
 See the [changelog](https://github.com/WolfieLeader/npm/blob/main/packages/cipher-kit/CHANGELOG.md) for what changed in each version.
 
 ```bash
@@ -52,7 +52,7 @@ const decrypted = decrypt(encrypted, secretKey); // "Hello, World!"
 ```
 
 ```typescript
-// Web / Deno / Bun / Cloudflare Workers (async)
+// Browsers / Deno / Bun / Cloudflare Workers / Convex default V8 functions (async)
 import { createSecretKey, encrypt, decrypt } from "cipher-kit/web-api";
 
 const secretKey = await createSecretKey("my-32-char-high-entropy-secret!!");
@@ -78,6 +78,8 @@ import { createSecretKey, encrypt, decrypt } from "cipher-kit/web-api";
 ```
 
 The root export also re-exports shared utilities: `stringifyObj`, `tryStringifyObj`, `parseToObj`, `tryParseToObj`, `ENCRYPTED_REGEX`, `matchEncryptedPattern`, `KEYRING_ENCRYPTED_REGEX`, `matchKeyringEncryptedPattern`, `getKeyId`, and all types. All entry points expose the same utilities.
+
+> **Runtimes & Convex:** Import from `cipher-kit/web-api` in browsers, Cloudflare Workers (without `nodejs_compat`), and **Convex default V8 functions** (queries, mutations, and default actions) — it bundles with zero `node:*` imports. Import from `cipher-kit/node` in Node.js and **Convex `"use node"` actions**.
 
 ## API Reference 📖
 

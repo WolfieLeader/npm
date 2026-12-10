@@ -14,6 +14,7 @@ Use Node 26 (`.node-version`) and the pnpm in `packageManager`. Run every comman
 - `pnpm build`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm fmt`: Turbo tasks and the formatter.
 - `pnpm smoke`, `pnpm knip`: packed-tarball imports and types, unused code. The build itself runs publint and attw.
 - `pnpm workers`: cipher-kit and compress-kit inside workerd, the Cloudflare Workers runtime.
+- `pnpm browser`: cipher-kit/web-api and compress-kit inside real headless Chromium, bundled with zero `node:*` imports.
 - `bash scripts/test-on.sh bun` or `deno`: every test suite inside that runtime.
 - One package: `pnpm --filter cipher-kit test`. One example: `pnpm --filter example-express5 start`.
 
@@ -72,7 +73,7 @@ People and agents copy what they see. The codebase and its checks carry the rule
   parse to the same value, such as PEM line endings, are not breaking.
 - The Node and Web implementations of `cipher-kit` produce identical results for the same input.
 - Every package ships dual ESM and CJS with types. The build runs publint and attw; both must pass.
-- Runtime support is `engines.node` (Node 20.19 and later), Bun, Deno 2 and, for cipher-kit and compress-kit, Workers.
+- Runtime support is `engines.node` (Node 20.19 and later), Bun, Deno 2 and, for cipher-kit and compress-kit, Workers and browsers (plus zero-`node:*` V8 runtimes such as Convex default functions).
   `.github/workflows/ci.yml` lists the Node versions CI runs. vitest cannot start on Node 21, so it runs only the smoke test there.
   `pnpm typecheck` also checks every package against the floor's `@types/node`.
 

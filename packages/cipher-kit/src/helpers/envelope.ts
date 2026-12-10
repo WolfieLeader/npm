@@ -76,9 +76,9 @@ function $readBinaryKeyId(bytes: Uint8Array): string | null {
     // Copy the <= 64-byte key ID into an ArrayBuffer-backed Uint8Array so browsers accept SharedArrayBuffer views.
     const kid = utf8Decoder.decode(bytes.slice(2, 2 + kidLen));
     return $isValidKeyId(kid) ? kid : null;
-  } catch (error) {
+  } catch {
     // Detached ArrayBuffer views throw TypeError on access; treat as unreadable header.
-    return error instanceof Error ? null : null;
+    return null;
   }
 }
 

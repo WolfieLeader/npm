@@ -11,7 +11,9 @@ import {
   $stringifyObj,
 } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
-import { GCM_IV_LENGTH, GCM_TAG_BYTES } from "~/helpers/consts.js";
+import { GCM_IV_LENGTH, GCM_TAG_BYTES, STRING_ENVELOPE_VERSION } from "~/helpers/consts.js";
+import { $buildEnvelopeAad, $parseKeyringStringEnvelope, ENVELOPE_DOMAIN } from "~/helpers/envelope.js";
+import type { ParsedKeyringString } from "~/helpers/envelope.js";
 import type { CipherEncoding, DecryptOptions, EncryptOptions } from "~/helpers/types.js";
 import {
   $cipherEncodingErr,
@@ -20,12 +22,59 @@ import {
   matchEncryptedPattern,
 } from "~/helpers/validate.js";
 import { $convertBytesToStr, $convertStrToBytes } from "./node-encode.js";
+import { $isNodeKeyring } from "./node-keyring.js";
+import type { NodeKeyring } from "./node-keyring.js";
 import { $isNodeSecretKey } from "./node-secret-key.js";
 import type { NodeSecretKey } from "./node-secret-key.js";
 
-const INVALID_KEY = "Expected a NodeSecretKey created by nodeKit.createSecretKey()";
+const INVALID_KEY =
+  "Expected a NodeSecretKey from nodeKit.createSecretKey() or a NodeKeyring from nodeKit.createKeyring()";
 
-export function $encrypt(data: string, secretKey: NodeSecretKey, options: EncryptOptions): Result<string> {
+interface EncryptTarget {
+  readonly key: NodeSecretKey;
+  readonly kid: string | null;
+}
+
+function $resolveEncryptTarget(secretKey: NodeSecretKey | NodeKeyring): Result<EncryptTarget> {
+  const single = $isNodeSecretKey(secretKey);
+  if (single !== null) return $ok({ key: single, kid: null });
+  const ring = $isNodeKeyring(secretKey);
+  if (ring !== null) {
+    const activeKey = ring.keys[ring.active];
+    if (activeKey !== undefined) return $ok({ key: activeKey, kid: ring.active });
+  }
+  return $err({ message: "node encrypt: Invalid secret key", description: INVALID_KEY });
+}
+
+function $cipherString(
+  plaintext: Buffer,
+  target: EncryptTarget,
+  outputEncoding: CipherEncoding,
+  aad: Uint8Array<ArrayBuffer> | undefined,
+): Result<string> {
+  const effectiveAad =
+    target.kid === null ? aad : $buildEnvelopeAad(ENVELOPE_DOMAIN.strKeyring, target.kid, target.key.algorithm, aad);
+
+  try {
+    const iv = nodeCrypto.randomBytes(GCM_IV_LENGTH);
+    const cipher = nodeCrypto.createCipheriv(target.key.injected.node, target.key.key, iv);
+    if (effectiveAad) cipher.setAAD(effectiveAad);
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const body = `${iv.toString(outputEncoding)}.${encrypted.toString(outputEncoding)}.${tag.toString(outputEncoding)}.`;
+    return $ok(target.kid === null ? body : `${STRING_ENVELOPE_VERSION}.${target.kid}.${body}`);
+  } catch (error) {
+    return $err({ message: "node encrypt: Failed to encrypt data", description: $fmtError(error) });
+  } finally {
+    plaintext.fill(0);
+  }
+}
+
+export function $encrypt(
+  data: string,
+  secretKey: NodeSecretKey | NodeKeyring,
+  options: EncryptOptions,
+): Result<string> {
   // Any well-formed, non-empty string: whitespace is allowed. "" is rejected because its empty
   // ciphertext segment would not match the "iv.cipher.tag." format.
   if (!$isWellFormedStr(data, 1)) {
@@ -45,25 +94,19 @@ export function $encrypt(data: string, secretKey: NodeSecretKey, options: Encryp
   const { aad, error: aadError } = $resolveAdditionalData(options.additionalData, "node encrypt");
   if (aadError) return $err(aadError);
 
-  const injectedKey = $isNodeSecretKey(secretKey);
-  if (!injectedKey) return $err({ message: "node encrypt: Invalid secret key", description: INVALID_KEY });
+  const target = $resolveEncryptTarget(secretKey);
+  if (target.error) return $err(target.error);
 
   const { result, error: encodeError } = $convertStrToBytes(data, "utf8");
   if (encodeError) return $err(encodeError);
 
-  try {
-    const iv = nodeCrypto.randomBytes(GCM_IV_LENGTH);
-    const cipher = nodeCrypto.createCipheriv(injectedKey.injected.node, injectedKey.key, iv);
-    if (aad) cipher.setAAD(aad);
-    const encrypted = Buffer.concat([cipher.update(result), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    const enc = outputEncoding;
-    return $ok(`${iv.toString(enc)}.${encrypted.toString(enc)}.${tag.toString(enc)}.`);
-  } catch (error) {
-    return $err({ message: "node encrypt: Failed to encrypt data", description: $fmtError(error) });
-  } finally {
-    result.fill(0);
-  }
+  return $cipherString(result, target, outputEncoding, aad);
+}
+
+interface RawSegments {
+  readonly iv: string;
+  readonly cipher: string;
+  readonly tag: string;
 }
 
 interface DecodedParts {
@@ -72,13 +115,11 @@ interface DecodedParts {
   tag: Buffer;
 }
 
-/** Splits `"iv.cipher.tag."` and decodes each segment. */
-function $decodeSegments(encrypted: string, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
-  // matchEncryptedPattern() already guaranteed three non-empty segments, so the defaults never apply.
-  const [iv = "", cipher = "", tag = ""] = encrypted.split(".", 4);
-  const ivBytes = $convertStrToBytes(iv, inputEncoding);
-  const cipherBytes = $convertStrToBytes(cipher, inputEncoding);
-  const tagBytes = $convertStrToBytes(tag, inputEncoding);
+/** Decodes the `iv`, `cipher`, and `tag` segments with `inputEncoding`. */
+function $decodeSegments(segments: RawSegments, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
+  const ivBytes = $convertStrToBytes(segments.iv, inputEncoding);
+  const cipherBytes = $convertStrToBytes(segments.cipher, inputEncoding);
+  const tagBytes = $convertStrToBytes(segments.tag, inputEncoding);
 
   if (ivBytes.error || cipherBytes.error || tagBytes.error) {
     return $err({
@@ -89,8 +130,8 @@ function $decodeSegments(encrypted: string, inputEncoding: CipherEncoding): Resu
   return $ok({ result: { iv: ivBytes.result, cipher: cipherBytes.result, tag: tagBytes.result } });
 }
 
-function $decodeParts(encrypted: string, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
-  const decoded = $decodeSegments(encrypted, inputEncoding);
+function $decodeParts(segments: RawSegments, inputEncoding: CipherEncoding): Result<{ result: DecodedParts }> {
+  const decoded = $decodeSegments(segments, inputEncoding);
   if (decoded.error) return $err(decoded.error);
   const parts = decoded.result;
   if (parts.iv.byteLength !== GCM_IV_LENGTH) {
@@ -109,14 +150,21 @@ function $decodeParts(encrypted: string, inputEncoding: CipherEncoding): Result<
 }
 
 function $decipher(parts: DecodedParts, injectedKey: NodeSecretKey, aad: Uint8Array | undefined): Result<string> {
+  let chunk: Buffer | undefined;
+  let tail: Buffer | undefined;
   let decrypted: Buffer | undefined;
   try {
     const decipher = nodeCrypto.createDecipheriv(injectedKey.injected.node, injectedKey.key, parts.iv);
     decipher.setAuthTag(parts.tag);
     if (aad) decipher.setAAD(aad);
-    decrypted = Buffer.concat([decipher.update(parts.cipher), decipher.final()]);
+    chunk = decipher.update(parts.cipher);
+    tail = decipher.final();
+    decrypted = Buffer.concat([chunk, tail]);
   } catch (error) {
     return $err({ message: "node decrypt: Failed to decrypt data", description: $fmtError(error) });
+  } finally {
+    chunk?.fill(0);
+    tail?.fill(0);
   }
   try {
     // Strict UTF-8: invalid bytes fail instead of becoming U+FFFD, matching Web.
@@ -126,8 +174,56 @@ function $decipher(parts: DecodedParts, injectedKey: NodeSecretKey, aad: Uint8Ar
   }
 }
 
-export function $decrypt(encrypted: string, secretKey: NodeSecretKey, options: DecryptOptions): Result<string> {
-  if (!matchEncryptedPattern(encrypted)) {
+interface ResolvedDecrypt {
+  readonly key: NodeSecretKey;
+  readonly segments: RawSegments;
+  readonly aad: Uint8Array<ArrayBuffer> | undefined;
+}
+
+function $resolveDecryptInput(
+  encrypted: string,
+  parsedKeyring: ParsedKeyringString | null,
+  secretKey: NodeSecretKey | NodeKeyring,
+  aad: Uint8Array<ArrayBuffer> | undefined,
+): Result<ResolvedDecrypt> {
+  const single = $isNodeSecretKey(secretKey);
+  if (single !== null) {
+    if (parsedKeyring !== null) {
+      return $err({
+        message: "node decrypt: Versioned ciphertext requires a keyring",
+        description: "Pass a keyring instead of a single secret key to decrypt data with a key ID",
+      });
+    }
+    const [iv = "", cipher = "", tag = ""] = encrypted.split(".", 4);
+    return $ok({ key: single, segments: { iv, cipher, tag }, aad });
+  }
+  const ring = $isNodeKeyring(secretKey);
+  if (ring === null) return $err({ message: "node decrypt: Invalid secret key", description: INVALID_KEY });
+  if (parsedKeyring === null) {
+    return $err({
+      message: "node decrypt: Keyring requires a versioned ciphertext",
+      description: 'Encrypted data must be in the format "v1.kid.iv.cipher.tag."',
+    });
+  }
+  const found = Object.hasOwn(ring.keys, parsedKeyring.kid) ? ring.keys[parsedKeyring.kid] : undefined;
+  if (found === undefined) {
+    return $err({
+      message: "node decrypt: Unknown key ID",
+      description: "The ciphertext key ID was not found in the keyring",
+    });
+  }
+  const envelopeAad = $buildEnvelopeAad(ENVELOPE_DOMAIN.strKeyring, parsedKeyring.kid, found.algorithm, aad);
+  return $ok({ key: found, segments: parsedKeyring, aad: envelopeAad });
+}
+
+export function $decrypt(
+  encrypted: string,
+  secretKey: NodeSecretKey | NodeKeyring,
+  options: DecryptOptions,
+): Result<string> {
+  const isLegacy = matchEncryptedPattern(encrypted);
+  const parsedKeyring = isLegacy ? null : $parseKeyringStringEnvelope(encrypted);
+  if (!isLegacy && parsedKeyring === null) {
     return $err({
       message: "node decrypt: Invalid encrypted data format",
       description: 'Encrypted data must be in the format "iv.cipher.tag."',
@@ -144,17 +240,17 @@ export function $decrypt(encrypted: string, secretKey: NodeSecretKey, options: D
   const { aad, error: aadError } = $resolveAdditionalData(options.additionalData, "node decrypt");
   if (aadError) return $err(aadError);
 
-  const injectedKey = $isNodeSecretKey(secretKey);
-  if (!injectedKey) return $err({ message: "node decrypt: Invalid secret key", description: INVALID_KEY });
+  const resolved = $resolveDecryptInput(encrypted, parsedKeyring, secretKey, aad);
+  if (resolved.error) return $err(resolved.error);
 
-  const parts = $decodeParts(encrypted, inputEncoding);
+  const parts = $decodeParts(resolved.segments, inputEncoding);
   if (parts.error) return $err(parts.error);
-  return $decipher(parts.result, injectedKey, aad);
+  return $decipher(parts.result, resolved.key, resolved.aad);
 }
 
 export function $encryptObj<T extends object = Record<string, unknown>>(
   data: T,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: EncryptOptions,
 ): Result<string> {
   const { result, error } = $stringifyObj(data);
@@ -164,7 +260,7 @@ export function $encryptObj<T extends object = Record<string, unknown>>(
 
 export function $decryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: DecryptOptions,
 ): Result<{ result: T }> {
   const { result, error } = $decrypt(encrypted, secretKey, options);

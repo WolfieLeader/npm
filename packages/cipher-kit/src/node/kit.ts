@@ -3,6 +3,7 @@ import type { Result } from "@internal/helpers";
 import { $guard } from "~/helpers/guard.js";
 import type { CreateSecretKeyOptions, DecryptOptions, EncryptOptions } from "~/helpers/types.js";
 import { $decrypt, $decryptObj, $encrypt, $encryptObj } from "./node-encrypt.js";
+import type { NodeKeyring } from "./node-keyring.js";
 import { $createSecretKey, $isNodeSecretKey } from "./node-secret-key.js";
 import type { NodeSecretKey } from "./node-secret-key.js";
 
@@ -65,21 +66,26 @@ export function createSecretKey(secret: string, options: CreateSecretKeyOptions 
  * @returns `Result<string>` with the ciphertext or error.
  * @see {@link encrypt} For full parameter/behavior docs.
  */
-export function tryEncrypt(data: string, secretKey: NodeSecretKey, options: EncryptOptions = {}): Result<string> {
+export function tryEncrypt(
+  data: string,
+  secretKey: NodeSecretKey | NodeKeyring,
+  options: EncryptOptions = {},
+): Result<string> {
   return $guard("node encrypt", () => $encrypt(data, secretKey, options));
 }
 
 /**
- * Encrypts a UTF-8 string using the provided `NodeSecretKey`.
+ * Encrypts a UTF-8 string using the provided `NodeSecretKey` or `NodeKeyring`.
  *
  * @remarks
- * Output format: `"iv.cipher.tag."` (three dot-separated base64url segments plus trailing dot).
+ * Output format: `"iv.cipher.tag."` for a single `NodeSecretKey`, or `"v1.kid.iv.cipher.tag."` for a `NodeKeyring`
+ * (where `v1`, `kid`, and the algorithm are authenticated via AES-GCM additional data).
  * Cross-platform compatible — data encrypted on Node can be decrypted on Web and vice versa.
  * AES-GCM uses random 96-bit IVs. Rotate keys before ~2^32 encryptions with the same key to avoid nonce collision.
  *
  * @param data - UTF-8 string to encrypt. Any non-empty, well-formed string is accepted, including whitespace-only
  *   strings. Empty strings and strings with lone UTF-16 surrogates are rejected.
- * @param secretKey - The `NodeSecretKey` used for encryption.
+ * @param secretKey - The `NodeSecretKey` or `NodeKeyring` used for encryption.
  * @param options - Encryption options.
  * @returns The encrypted string.
  * @throws {Error} If the input or key is invalid, or encryption fails.
@@ -92,7 +98,7 @@ export function tryEncrypt(data: string, secretKey: NodeSecretKey, options: Encr
  *
  * @see {@link tryEncrypt} Non-throwing variant returning `Result<string>`.
  */
-export function encrypt(data: string, secretKey: NodeSecretKey, options: EncryptOptions = {}): string {
+export function encrypt(data: string, secretKey: NodeSecretKey | NodeKeyring, options: EncryptOptions = {}): string {
   const { result, error } = tryEncrypt(data, secretKey, options);
   if (error) throw new Error($fmtResultErr(error));
   return result;
@@ -104,19 +110,24 @@ export function encrypt(data: string, secretKey: NodeSecretKey, options: Encrypt
  * @returns `Result<string>` with the plaintext or error.
  * @see {@link decrypt} For full parameter/behavior docs.
  */
-export function tryDecrypt(encrypted: string, secretKey: NodeSecretKey, options: DecryptOptions = {}): Result<string> {
+export function tryDecrypt(
+  encrypted: string,
+  secretKey: NodeSecretKey | NodeKeyring,
+  options: DecryptOptions = {},
+): Result<string> {
   return $guard("node decrypt", () => $decrypt(encrypted, secretKey, options));
 }
 
 /**
- * Decrypts a ciphertext string using the provided `NodeSecretKey`.
+ * Decrypts a ciphertext string using the provided `NodeSecretKey` or `NodeKeyring`.
  *
  * @remarks
- * Expects input in the format `"iv.cipher.tag."`.
+ * Expects `"iv.cipher.tag."` for a single `NodeSecretKey`, or `"v1.kid.iv.cipher.tag."` for a `NodeKeyring`
+ * (automatically selecting `keyring.keys[kid]`).
  * Cross-platform compatible — data encrypted on Web can be decrypted on Node and vice versa.
  *
  * @param encrypted - The encrypted string to decrypt.
- * @param secretKey - The `NodeSecretKey` used for decryption.
+ * @param secretKey - The `NodeSecretKey` or `NodeKeyring` used for decryption.
  * @param options - Decryption options.
  * @returns The decrypted UTF-8 string.
  * @throws {Error} If the input or key is invalid, or decryption fails.
@@ -130,7 +141,11 @@ export function tryDecrypt(encrypted: string, secretKey: NodeSecretKey, options:
  *
  * @see {@link tryDecrypt} Non-throwing variant returning `Result<string>`.
  */
-export function decrypt(encrypted: string, secretKey: NodeSecretKey, options: DecryptOptions = {}): string {
+export function decrypt(
+  encrypted: string,
+  secretKey: NodeSecretKey | NodeKeyring,
+  options: DecryptOptions = {},
+): string {
   const { result, error } = tryDecrypt(encrypted, secretKey, options);
   if (error) throw new Error($fmtResultErr(error));
   return result;
@@ -144,21 +159,21 @@ export function decrypt(encrypted: string, secretKey: NodeSecretKey, options: De
  */
 export function tryEncryptObj<T extends object = Record<string, unknown>>(
   obj: T,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: EncryptOptions = {},
 ): Result<string> {
   return $guard("node encryptObj", () => $encryptObj(obj, secretKey, options));
 }
 
 /**
- * Encrypts a plain object using the provided `NodeSecretKey`.
+ * Encrypts a plain object using the provided `NodeSecretKey` or `NodeKeyring`.
  *
  * @remarks
  * Only plain objects (POJOs) are accepted; class instances, Maps, Sets, etc. are rejected.
- * Output format: `"iv.cipher.tag."`.
+ * Output format: `"iv.cipher.tag."` for a single key, or `"v1.kid.iv.cipher.tag."` for a keyring.
  *
  * @param obj - Plain object to encrypt.
- * @param secretKey - The `NodeSecretKey` used for encryption.
+ * @param secretKey - The `NodeSecretKey` or `NodeKeyring` used for encryption.
  * @param options - Encryption options.
  * @returns The encrypted string.
  * @throws {Error} If the input or key is invalid, or encryption fails.
@@ -173,7 +188,7 @@ export function tryEncryptObj<T extends object = Record<string, unknown>>(
  */
 export function encryptObj<T extends object = Record<string, unknown>>(
   obj: T,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: EncryptOptions = {},
 ): string {
   const { result, error } = tryEncryptObj(obj, secretKey, options);
@@ -189,7 +204,7 @@ export function encryptObj<T extends object = Record<string, unknown>>(
  */
 export function tryDecryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: DecryptOptions = {},
 ): Result<{ result: T }> {
   return $guard("node decryptObj", () => $decryptObj<T>(encrypted, secretKey, options));
@@ -199,10 +214,10 @@ export function tryDecryptObj<T extends object = Record<string, unknown>>(
  * Decrypts an encrypted JSON string into a plain object.
  *
  * @remarks
- * Expects input in the format `"iv.cipher.tag."`.
+ * Expects `"iv.cipher.tag."` for a single key, or `"v1.kid.iv.cipher.tag."` for a keyring.
  *
  * @param encrypted - The encrypted string.
- * @param secretKey - The `NodeSecretKey` used for decryption.
+ * @param secretKey - The `NodeSecretKey` or `NodeKeyring` used for decryption.
  * @param options - Decryption options.
  * @returns The decrypted object.
  * @throws {Error} If decryption or JSON parsing fails.
@@ -218,7 +233,7 @@ export function tryDecryptObj<T extends object = Record<string, unknown>>(
  */
 export function decryptObj<T extends object = Record<string, unknown>>(
   encrypted: string,
-  secretKey: NodeSecretKey,
+  secretKey: NodeSecretKey | NodeKeyring,
   options: DecryptOptions = {},
 ): T {
   const { result, error } = tryDecryptObj<T>(encrypted, secretKey, options);
@@ -229,4 +244,5 @@ export function decryptObj<T extends object = Record<string, unknown>>(
 export * from "./kit-encode.js";
 export * from "./kit-hash.js";
 export * from "./kit-hmac.js";
+export * from "./kit-keyring.js";
 export * from "./kit-random.js";

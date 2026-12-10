@@ -73,6 +73,36 @@ export interface DecryptOptions {
   additionalData?: string | Uint8Array;
 }
 
+/** Options for binary encryption (`encryptBytes`). */
+export interface EncryptBytesOptions {
+  /**
+   * AES-GCM additional authenticated data (AAD): context the ciphertext is bound to, such as the ID of the record
+   * or user it belongs to. It is authenticated but neither encrypted nor stored in the ciphertext.
+   *
+   * @see {@link EncryptOptions.additionalData}
+   */
+  additionalData?: string | Uint8Array;
+}
+
+/** Options for binary decryption (`decryptBytes`). */
+export interface DecryptBytesOptions {
+  /**
+   * The AES-GCM additional authenticated data passed to `encryptBytes`. Decryption fails unless it matches exactly.
+   * Omit it for data encrypted without one. An empty string or empty `Uint8Array` is the same as omitting it.
+   *
+   * @see {@link EncryptOptions.additionalData}
+   */
+  additionalData?: string | Uint8Array;
+}
+
+/** Input for creating a keyring of named secret keys for zero-downtime key rotation. */
+export interface KeyringInput<TKey> {
+  /** Key ID used for new encryptions. Must be a key present in `keys`. */
+  readonly active: string;
+  /** Map of key IDs (`[A-Za-z0-9_:-]{1,64}`) to secret keys. */
+  readonly keys: Readonly<Record<string, TKey>>;
+}
+
 /** Options for hashing arbitrary data. */
 export interface HashOptions {
   /** Digest algorithm to use (default: `'sha256'`). */

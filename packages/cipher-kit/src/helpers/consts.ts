@@ -3,6 +3,13 @@ export { CIPHER_ENCODING, ENCODING } from "@internal/helpers";
 export const GCM_TAG_BYTES = 16;
 export const GCM_IV_LENGTH = 12;
 
+export const BINARY_ENVELOPE_VERSION = 1;
+export const STRING_ENVELOPE_VERSION = "v1";
+export const MAX_KEY_ID_LENGTH = 64;
+export const MAX_KEYRING_KEYS = 256;
+/** Version (1) + kidLen (1) + IV (12) + GCM tag (16). */
+export const MIN_BINARY_ENVELOPE_BYTES: number = 2 + GCM_IV_LENGTH + GCM_TAG_BYTES;
+
 export const MAX_PBKDF2_ITERATIONS = 10_000_000;
 export const MAX_PBKDF2_KEY_LENGTH = 1024;
 export const MAX_PBKDF2_SALT_LENGTH = 1024;

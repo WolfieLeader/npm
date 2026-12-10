@@ -18,7 +18,8 @@
 ## Highlights ✨
 
 - **Zero runtime dependencies** — fully self-contained
-- **AES-256-GCM encryption** with HKDF key derivation
+- **AES-256-GCM encryption** for strings, plain objects, and raw `Uint8Array` bytes with HKDF key derivation
+- **Versioned keyrings** with authenticated key IDs for zero-downtime key rotation and algorithm agility
 - **PBKDF2 password hashing** with 320K iterations and constant-time verification
 - **HMAC signing and verification** that matches webhook signatures, with the MAC length set by your options
 - **Random tokens, numeric codes, and UUIDs** (v4 and sortable v7)
@@ -76,7 +77,7 @@ import { createSecretKey, encrypt, decrypt } from "cipher-kit/node";
 import { createSecretKey, encrypt, decrypt } from "cipher-kit/web-api";
 ```
 
-The root export also re-exports shared utilities: `stringifyObj`, `tryStringifyObj`, `parseToObj`, `tryParseToObj`, `ENCRYPTED_REGEX`, `matchEncryptedPattern`, and all types. All entry points expose the same utilities.
+The root export also re-exports shared utilities: `stringifyObj`, `tryStringifyObj`, `parseToObj`, `tryParseToObj`, `ENCRYPTED_REGEX`, `matchEncryptedPattern`, `KEYRING_ENCRYPTED_REGEX`, `matchKeyringEncryptedPattern`, `getKeyId`, and all types. All entry points expose the same utilities.
 
 ## API Reference 📖
 
@@ -162,7 +163,56 @@ decrypt(encrypted, secretKey); // throws
 - It is authenticated (AES-GCM additional data) but not encrypted, and not stored in the ciphertext. Store or derive it yourself.
 - It is a string (encoded as UTF-8, not normalized) or a `Uint8Array`, at most 65,536 bytes. A string and its UTF-8 bytes are the same value.
 - An empty string or empty `Uint8Array` is the same as omitting it.
-- `encryptObj` and `decryptObj` take it too.
+- `encryptObj`, `decryptObj`, `encryptBytes`, and `decryptBytes` take it too.
+
+### `encryptBytes` / `decryptBytes` / `tryEncryptBytes` / `tryDecryptBytes`
+
+Encrypts and decrypts raw `Uint8Array` (or Node `Buffer`) payloads directly using AES-GCM without UTF-8 or base64 round-tripping. Accepts arbitrary binary data, including empty `new Uint8Array(0)`.
+
+```typescript
+import { createSecretKey, encryptBytes, decryptBytes } from "cipher-kit/node";
+
+const key = createSecretKey("my-32-char-high-entropy-secret!!");
+const payload = new Uint8Array([0x00, 0xff, 0x42, 0x80]);
+
+const sealed = encryptBytes(payload, key, { additionalData: "blob:42" });
+const plain = decryptBytes(sealed, key, { additionalData: "blob:42" }); // Uint8Array([0, 255, 66, 128])
+```
+
+> **Binary wire format:** `[version (1 byte = 0x01)][kidLen (1 byte)][kid (0–64 ASCII bytes)][iv (12 bytes)][ciphertext][tag (16 bytes)]`. The envelope version, key ID, algorithm, and optional `additionalData` are authenticated via AES-GCM additional data. Both kits return a `Uint8Array` and are **cross-platform compatible** — bytes encrypted on Node decrypt on Web and vice versa.
+
+### `createKeyring` / `tryCreateKeyring` / `getKeyId`
+
+Groups named secret keys into an immutable keyring for zero-downtime key rotation and algorithm agility. Works with `encrypt`, `decrypt`, `encryptObj`, `decryptObj`, `encryptBytes`, and `decryptBytes` on both Node and Web. Synchronous on both platforms.
+
+```typescript
+import { createSecretKey, createKeyring, encrypt, decrypt, getKeyId } from "cipher-kit/node";
+
+const k1 = createSecretKey(process.env.KEY_V1!);
+const k2 = createSecretKey(process.env.KEY_V2!);
+
+// Encrypt with k1
+const ringV1 = createKeyring({ active: "k1", keys: { k1 } });
+const oldCiphertext = encrypt("Hello, World!", ringV1); // "v1.k1.<iv>.<cipher>.<tag>."
+
+// Rotate active key to k2 while keeping k1 for decryption
+const ringV2 = createKeyring({ active: "k2", keys: { k1, k2 } });
+const newCiphertext = encrypt("Hello, World!", ringV2); // "v1.k2.<iv>.<cipher>.<tag>."
+
+decrypt(oldCiphertext, ringV2); // "Hello, World!" (selects k1 automatically)
+decrypt(newCiphertext, ringV2); // "Hello, World!" (selects k2 automatically)
+
+// Decrypt first, then inspect the key ID for lazy re-encryption
+const plaintext = decrypt(oldCiphertext, ringV2);
+if (getKeyId(oldCiphertext) !== ringV2.active) {
+  const rotated = encrypt(plaintext, ringV2);
+}
+```
+
+- **Key IDs:** 1–64 ASCII characters matching `[A-Za-z0-9_:-]` (`__proto__`, `constructor`, and `prototype` are rejected). Up to 256 keys per keyring.
+- **Authenticated headers:** String keyring envelopes use `"v1.kid.iv.cipher.tag."` (`KEYRING_ENCRYPTED_REGEX` / `matchKeyringEncryptedPattern`); binary keyring envelopes encode `kid` in the binary header. In both formats, the envelope version, `kid`, algorithm, and optional `additionalData` are bound into AES-GCM additional data with length-prefixed domain separation — tampering with `kid` fails authentication even if two key IDs wrap identical key material.
+- **Algorithm agility:** Keys in the same keyring may use different algorithms (e.g. migrating from `aes128gcm` to `aes256gcm`) without downtime.
+- **`getKeyId(encrypted)`:** Reads the unauthenticated key ID from a versioned string or binary envelope without decrypting, or returns `null` for legacy unversioned or malformed input. Always decrypt before trusting it.
 
 ### `encryptObj` / `decryptObj` / `tryEncryptObj` / `tryDecryptObj`
 
@@ -316,11 +366,13 @@ Each function has a `try*` variant (`tryStringifyObj`, `tryParseToObj`). Both si
 ### Type Guards
 
 ```typescript
-import { isNodeSecretKey } from "cipher-kit/node";
-import { isWebSecretKey } from "cipher-kit/web-api";
+import { isNodeSecretKey, isNodeKeyring } from "cipher-kit/node";
+import { isWebSecretKey, isWebKeyring } from "cipher-kit/web-api";
 
 isNodeSecretKey(key); // true if key is NodeSecretKey
+isNodeKeyring(ring); // true if ring is NodeKeyring
 isWebSecretKey(key); // true if key is WebSecretKey
+isWebKeyring(ring); // true if ring is WebKeyring
 ```
 
 ### Regex Utilities
@@ -328,13 +380,33 @@ isWebSecretKey(key); // true if key is WebSecretKey
 Validate the structural shape of encrypted payloads before decryption. This is a **structural** check only — it validates the dot-separated format but does not verify whether individual segments contain valid base64, base64url, or hex encoding.
 
 ```typescript
-import { ENCRYPTED_REGEX, matchEncryptedPattern } from "cipher-kit";
+import {
+  ENCRYPTED_REGEX,
+  matchEncryptedPattern,
+  KEYRING_ENCRYPTED_REGEX,
+  matchKeyringEncryptedPattern,
+} from "cipher-kit";
 
 matchEncryptedPattern("abc.def.ghi."); // true  — iv.cipher.tag.
 matchEncryptedPattern("abc.def."); // false — missing tag segment
+matchKeyringEncryptedPattern("v1.k1.abc.def.ghi."); // true  — v1.kid.iv.cipher.tag.
 ```
 
-`ENCRYPTED_REGEX` exposes the underlying regex: `/^([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.$/`.
+`ENCRYPTED_REGEX` exposes `/^([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.$/`, and `KEYRING_ENCRYPTED_REGEX` exposes `/^v1\.(?!__proto__\.|constructor\.|prototype\.)([A-Za-z0-9_:-]{1,64})\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.([A-Za-z0-9+/_-][A-Za-z0-9+/=_-]*)\.$/`.
+
+## Post-Quantum Readiness 🛡️
+
+`cipher-kit` implements symmetric cryptography only (AES-GCM, HMAC, HKDF, PBKDF2, SHA-2, and CSPRNG tokens), which is not vulnerable to Shor's algorithm. Under Grover's quantum search algorithm, brute-force key search provides at most a quadratic speedup — halving the effective bit security of symmetric keys and preimage resistance:
+
+| Primitive                       | Classical security | Post-quantum margin (Grover) | Recommendation                                                 |
+| ------------------------------- | ------------------ | ---------------------------- | -------------------------------------------------------------- |
+| `aes256gcm` (**default**)       | 256-bit            | **≥ 128-bit**                | Recommended for all data at rest, including long-term archives |
+| `HMAC-SHA-256` / `384` / `512`  | 256 / 384 / 512    | **≥ 128-bit** (full tag)     | Use full tags (or ≥ 32-byte keys & ≥ 16-byte tags)             |
+| `HKDF` (SHA-256 / 384 / 512)    | 256 / 384 / 512    | **≥ 128-bit**                | Pair with ≥ 256-bit high-entropy input secrets                 |
+| `randomToken(32)` (**default**) | 256-bit            | **≥ 128-bit**                | Keep the default 32 bytes (256 bits) for bearer/API tokens     |
+| `aes128gcm`                     | 128-bit            | **~64-bit**                  | **Avoid for long-term data at rest**; rotate to `aes256gcm`    |
+
+To migrate existing `aes128gcm` ciphertexts to `aes256gcm` without downtime, keep the old `aes128gcm` key alongside a new active `aes256gcm` key in a keyring via `createKeyring`.
 
 ## The Result Pattern 🎯
 
@@ -370,10 +442,15 @@ All types are importable from any entry point:
 ```typescript
 import type {
   NodeSecretKey,
+  NodeKeyring,
   WebSecretKey,
+  WebKeyring,
+  KeyringInput,
   CreateSecretKeyOptions,
   EncryptOptions,
   DecryptOptions,
+  EncryptBytesOptions,
+  DecryptBytesOptions,
   HashOptions,
   HashPasswordOptions,
   VerifyPasswordOptions,

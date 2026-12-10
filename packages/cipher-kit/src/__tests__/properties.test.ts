@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { nodeKit, tryParseToObj, tryStringifyObj, webKit } from "~/export.js";
+import { getKeyId, nodeKit, tryParseToObj, tryStringifyObj, webKit } from "~/export.js";
 import { anyText, failure, runtimeFailure, secret } from "./__helpers__.js";
 
 const anyValue = fc.anything({
@@ -81,9 +81,18 @@ function $resultShape(result: unknown): { success: unknown; error: string } {
   return { success: typeof success, error: JSON.stringify(error ?? null) };
 }
 
+const KEY_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-";
+const keyIdChar = fc.integer({ min: 0, max: KEY_ID_ALPHABET.length - 1 }).map((i) => KEY_ID_ALPHABET.charAt(i));
+const validKeyId = fc
+  .string({ unit: keyIdChar, minLength: 1, maxLength: 32 })
+  .filter((id) => id !== "__proto__" && id !== "constructor" && id !== "prototype");
+const distinctKeyIds = fc.tuple(validKeyId, validKeyId).filter(([a, b]) => a !== b);
+
 describe("cipher-kit properties", () => {
   const nodeKey = nodeKit.createSecretKey(secret);
+  const nodeKey2 = nodeKit.createSecretKey(`${secret}-rotated`);
   const webKey = webKit.createSecretKey(secret);
+  const webKey2 = webKit.createSecretKey(`${secret}-rotated`);
 
   test("any non-empty string round-trips between every pair of Node and Web", async () => {
     const web = await webKey;
@@ -130,16 +139,88 @@ describe("cipher-kit properties", () => {
     );
   });
 
+  test("binary AEAD round-trips any Uint8Array between Node and Web and rejects mismatched AAD", async () => {
+    const web = await webKey;
+    const nodeAuthFailure = failure(
+      "node decryptBytes: Failed to decrypt data",
+      "Unsupported state or unable to authenticate data",
+    );
+    const webAuthFailure = runtimeFailure("web decryptBytes: Failed to decrypt data");
+    await fc.assert(
+      fc.asyncProperty(fc.uint8Array({ maxLength: 256 }), aadPair, async (bytes, [encryptAad, decryptAad]) => {
+        const same = $sameBytes($aadBytes(encryptAad), $aadBytes(decryptAad));
+        const nodeExpected = same ? { success: true, result: bytes } : nodeAuthFailure;
+        const webExpected = same ? { success: true, result: bytes } : webAuthFailure;
+        for (const encrypted of [
+          nodeKit.encryptBytes(bytes, nodeKey, $withAad(encryptAad)),
+          await webKit.encryptBytes(bytes, web, $withAad(encryptAad)),
+        ]) {
+          expect(nodeKit.tryDecryptBytes(encrypted, nodeKey, $withAad(decryptAad))).toStrictEqual(nodeExpected);
+          expect(await webKit.tryDecryptBytes(encrypted, web, $withAad(decryptAad))).toStrictEqual(webExpected);
+        }
+      }),
+    );
+  });
+
+  test("keyring rotation round-trips strings and bytes across Node and Web and rejects swapped key IDs", async () => {
+    const web1 = await webKey;
+    const web2 = await webKey2;
+    await fc.assert(
+      fc.asyncProperty(
+        distinctKeyIds,
+        anyText.filter((t) => t !== ""),
+        fc.uint8Array({ maxLength: 128 }),
+        anyAad,
+        async ([kidA, kidB], text, bytes, aad) => {
+          const opts = $withAad(aad);
+          const nRingA = nodeKit.createKeyring({ active: kidA, keys: { [kidA]: nodeKey } });
+          const nRingAB = nodeKit.createKeyring({ active: kidB, keys: { [kidA]: nodeKey, [kidB]: nodeKey2 } });
+          const wRingA = webKit.createKeyring({ active: kidA, keys: { [kidA]: web1 } });
+          const wRingAB = webKit.createKeyring({ active: kidB, keys: { [kidA]: web1, [kidB]: web2 } });
+
+          const strA = nodeKit.encrypt(text, nRingA, opts);
+          const strB = await webKit.encrypt(text, wRingAB, opts);
+          expect(getKeyId(strA)).toBe(kidA);
+          expect(getKeyId(strB)).toBe(kidB);
+          expect(await webKit.decrypt(strA, wRingAB, opts)).toBe(text);
+          expect(nodeKit.decrypt(strB, nRingAB, opts)).toBe(text);
+
+          const binA = await webKit.encryptBytes(bytes, wRingA, opts);
+          const binB = nodeKit.encryptBytes(bytes, nRingAB, opts);
+          expect(getKeyId(binA)).toBe(kidA);
+          expect(getKeyId(binB)).toBe(kidB);
+          expect(nodeKit.decryptBytes(binA, nRingAB, opts)).toStrictEqual(bytes);
+          expect(await webKit.decryptBytes(binB, wRingAB, opts)).toStrictEqual(bytes);
+
+          // Swapping kidA -> kidB in a keyring where both point to identical key material must fail auth.
+          const sameKeyRing = nodeKit.createKeyring({ active: kidA, keys: { [kidA]: nodeKey, [kidB]: nodeKey } });
+          const swappedStr = `v1.${kidB}.${strA.slice(3 + kidA.length + 1)}`;
+          expect(nodeKit.tryDecrypt(swappedStr, sameKeyRing, opts).success).toBe(false);
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
   test("hostile arguments to every Node try* function return a Result that never echoes them", () => {
+    const nodeRing = nodeKit.createKeyring({ active: "k1", keys: { k1: nodeKey } });
     fc.assert(
       fc.property(hostile, hostile, optionKeys, hostile, (a, b, key, value) => {
         // A fast KDF keeps the password functions quick when the hostile value happens to be valid.
         const options = { iterations: 100_000, keyLength: 16, [key]: value };
         for (const result of [
           call(nodeKit.tryCreateSecretKey, a, options),
+          call(nodeKit.tryCreateKeyring, a),
+          call(nodeKit.tryCreateKeyring, { active: a, keys: b }),
           call(nodeKit.tryEncrypt, a, nodeKey, options),
+          call(nodeKit.tryEncrypt, a, nodeRing, options),
           call(nodeKit.tryEncrypt, SENTINEL, b, options),
           call(nodeKit.tryDecrypt, a, nodeKey, options),
+          call(nodeKit.tryDecrypt, a, nodeRing, options),
+          call(nodeKit.tryEncryptBytes, a, nodeKey, options),
+          call(nodeKit.tryEncryptBytes, a, nodeRing, options),
+          call(nodeKit.tryDecryptBytes, a, nodeKey, options),
+          call(nodeKit.tryDecryptBytes, a, nodeRing, options),
           call(nodeKit.tryEncryptObj, a, nodeKey, options),
           call(nodeKit.tryDecryptObj, a, nodeKey, options),
           call(nodeKit.tryHash, a, options),
@@ -170,14 +251,23 @@ describe("cipher-kit properties", () => {
 
   test("hostile arguments to the Web try* functions resolve to a Result that never echoes them", async () => {
     const web = await webKey;
+    const webRing = webKit.createKeyring({ active: "k1", keys: { k1: web } });
     await fc.assert(
       fc.asyncProperty(hostile, hostile, optionKeys, hostile, async (a, b, key, value) => {
         const options = { [key]: value };
         for (const result of await Promise.all([
           call(webKit.tryCreateSecretKey, a, options),
+          call(webKit.tryCreateKeyring, a),
+          call(webKit.tryCreateKeyring, { active: a, keys: b }),
           call(webKit.tryEncrypt, a, web, options),
+          call(webKit.tryEncrypt, a, webRing, options),
           call(webKit.tryEncrypt, SENTINEL, b, options),
           call(webKit.tryDecrypt, a, web, options),
+          call(webKit.tryDecrypt, a, webRing, options),
+          call(webKit.tryEncryptBytes, a, web, options),
+          call(webKit.tryEncryptBytes, a, webRing, options),
+          call(webKit.tryDecryptBytes, a, web, options),
+          call(webKit.tryDecryptBytes, a, webRing, options),
           call(webKit.tryEncryptObj, a, web, options),
           call(webKit.tryDecryptObj, a, web, options),
           call(webKit.tryHash, a, options),

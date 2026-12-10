@@ -17,7 +17,7 @@ catalog:
   eslint-plugin-regexp: 3.3.3
   fast-check: 4.10.2
   knip: 6.44.1
-  node-forge: 1.4.2
+  node-forge: 1.4.4
   oxfmt: 0.76.0
   oxlint: 1.90.0
   oxlint-tsgolint: 7.0.2005
@@ -99,6 +99,7 @@ verifyDepsBeforeRun: error
 savePrefix: ""
 
 overrides:
-  # minimatch before 11.0.1 has GHSA-g3hv-75wg-m249 (glob DoS). Only eslint pulls it, as the peer of eslint-plugin-regexp
-  # that oxlint loads. A floor: any minimatch below 11.0.1 becomes 11.0.3, newer ones stay.
-  "minimatch@<11.0.1": 11.0.3
+  # cross-spawn before 7.1.1 has GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh / GHSA-w3gc-668g-rf8f (Windows command injection).
+  "cross-spawn@<7.1.1": 7.1.1
+  # minimatch before 11.0.10 has GHSA-g3hv-75wg-m249 / GHSA-cf2h-pxjq-68xw / GHSA-c859-jr93-m5j4 / GHSA-hqmv-qgp3-jx75 / GHSA-3924-r96c-gp9w.
+  "minimatch@<11.0.10": 11.0.10

@@ -2,51 +2,9 @@ import { X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import forge from "node-forge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateCerts } from "../index.js";
-
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-const LOCAL_SANS = [
-  { type: 2, value: "localhost" },
-  { type: 7, ip: "127.0.0.1" },
-  { type: 7, ip: "::1" },
-];
-
-interface CertSpec {
-  subject: forge.pki.CertificateField[];
-  issuer?: { cert: forge.pki.Certificate; key: forge.pki.rsa.PrivateKey };
-  notAfter?: Date;
-}
-
-function makeCert({ subject, issuer, notAfter }: CertSpec) {
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const cert = forge.pki.createCertificate();
-  cert.publicKey = keys.publicKey;
-  cert.serialNumber = "0a";
-  cert.validity.notBefore = new Date(Date.now() - 60_000);
-  cert.validity.notAfter = notAfter ?? new Date(Date.now() + ONE_YEAR_MS);
-  cert.setSubject(subject);
-  cert.setIssuer(issuer ? issuer.cert.subject.attributes : subject);
-  cert.setExtensions([{ name: "subjectAltName", altNames: LOCAL_SANS }]);
-  cert.sign(issuer?.key ?? keys.privateKey, forge.md.sha256.create());
-  return { cert, keys, certPem: forge.pki.certificateToPem(cert), keyPem: forge.pki.privateKeyToPem(keys.privateKey) };
-}
-
-function makeCa() {
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const cert = forge.pki.createCertificate();
-  cert.publicKey = keys.publicKey;
-  cert.serialNumber = "01";
-  cert.validity.notBefore = new Date(Date.now() - 60_000);
-  cert.validity.notAfter = new Date(Date.now() + ONE_YEAR_MS);
-  const subject = [{ name: "organizationName", value: "dev CA" }];
-  cert.setSubject(subject);
-  cert.setIssuer(subject);
-  cert.setExtensions([{ name: "basicConstraints", cA: true }]);
-  cert.sign(keys.privateKey, forge.md.sha256.create());
-  return { cert, key: keys.privateKey };
-}
+import { decodeOid, makeTestCa, makeTestCert, parseDer, readCertExtensions, requireExtension } from "./__helpers__.js";
 
 describe("generateCerts preserves user files", () => {
   let tmpDir: string;
@@ -64,11 +22,11 @@ describe("generateCerts preserves user files", () => {
   }
 
   it("keeps a valid cert with SANs and no CN (mkcert style, issuer differs)", () => {
-    const { certPem, keyPem } = makeCert({
-      subject: [{ name: "organizationName", value: "mkcert development certificate" }],
+    const { certPem, keyPem } = makeTestCert({
+      subject: { organizationName: "mkcert development certificate" },
     });
     const dir = writePair(keyPem, certPem);
-    // Same key signs, but the issuer DN names a CA: not self-issued.
+    // Same key signs, with organizationName only (no CN).
     const result = generateCerts({ certsPath: dir });
 
     expect(result).toStrictEqual({ key: keyPem, cert: certPem });
@@ -78,8 +36,8 @@ describe("generateCerts preserves user files", () => {
   it("writes backups with mode 600", () => {
     if (process.platform === "win32") return;
 
-    const expired = makeCert({
-      subject: [{ name: "commonName", value: "localhost" }],
+    const expired = makeTestCert({
+      subject: { commonName: "localhost" },
       notAfter: new Date(Date.now() - 60_000),
     });
     const dir = writePair(expired.keyPem, expired.certPem);
@@ -89,9 +47,9 @@ describe("generateCerts preserves user files", () => {
   });
 
   it("keeps a CA-issued cert", () => {
-    const ca = makeCa();
-    const { certPem, keyPem } = makeCert({
-      subject: [{ name: "organizationName", value: "leaf" }],
+    const ca = makeTestCa();
+    const { certPem, keyPem } = makeTestCert({
+      subject: { organizationName: "leaf" },
       issuer: ca,
     });
     const dir = writePair(keyPem, certPem);
@@ -100,8 +58,8 @@ describe("generateCerts preserves user files", () => {
   });
 
   it("backs up invalid files before regenerating, without overwriting older backups", () => {
-    const expired = makeCert({
-      subject: [{ name: "commonName", value: "localhost" }],
+    const expired = makeTestCert({
+      subject: { commonName: "localhost" },
       notAfter: new Date(Date.now() - 60_000),
     });
     const dir = writePair(expired.keyPem, expired.certPem);
@@ -129,8 +87,8 @@ describe("generateCerts preserves user files", () => {
   });
 
   it("does not regenerate when the backup fails", () => {
-    const expired = makeCert({
-      subject: [{ name: "commonName", value: "localhost" }],
+    const expired = makeTestCert({
+      subject: { commonName: "localhost" },
       notAfter: new Date(Date.now() - 60_000),
     });
     const dir = writePair(expired.keyPem, expired.certPem);
@@ -143,8 +101,8 @@ describe("generateCerts preserves user files", () => {
   });
 
   it("refuses to regenerate when all 100 backup names are taken, and overwrites none of them", () => {
-    const expired = makeCert({
-      subject: [{ name: "commonName", value: "localhost" }],
+    const expired = makeTestCert({
+      subject: { commonName: "localhost" },
       notAfter: new Date(Date.now() - 60_000),
     });
     const dir = writePair(expired.keyPem, expired.certPem);
@@ -173,19 +131,29 @@ describe("generated certificate", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gen-certs-ext-"));
     const { cert } = generateCerts({ certsPath: tmpDir });
     const x509 = new X509Certificate(cert);
-    const parsed = forge.pki.certificateFromPem(cert);
+    const extensions = readCertExtensions(x509.raw);
 
     expect(x509.ca).toBe(false);
-    // Read extendedKeyUsage with forge: Deno's X509Certificate.keyUsage returns keyUsage names instead of OIDs.
-    expect(parsed.getExtension("extKeyUsage")).toMatchObject({ serverAuth: true });
-    expect(parsed.getExtension("basicConstraints")).toMatchObject({ cA: false, critical: true });
-    expect(parsed.getExtension("keyUsage")).toMatchObject({
-      digitalSignature: true,
-      keyEncipherment: true,
-      keyCertSign: false,
-      critical: true,
-    });
-    expect(parsed.getExtension("extKeyUsage")).toMatchObject({ serverAuth: true });
+
+    // Read extensions directly from DER: Deno's X509Certificate.keyUsage returns keyUsage names instead of EKU OIDs.
+    const basicConstraints = requireExtension(extensions, "2.5.29.19");
+    expect(basicConstraints.critical).toBe(true);
+    expect(parseDer(basicConstraints.value).children).toStrictEqual([]);
+
+    const keyUsage = requireExtension(extensions, "2.5.29.15");
+    expect(keyUsage.critical).toBe(true);
+    const keyUsageBits = parseDer(keyUsage.value);
+    expect(keyUsageBits.tag).toBe(0x03);
+    expect(keyUsageBits.value[0]).toBe(5);
+    const usageFlags = keyUsageBits.value[1] ?? 0;
+    expect((usageFlags & 0x80) !== 0).toBe(true);
+    expect((usageFlags & 0x20) !== 0).toBe(true);
+    expect((usageFlags & 0x04) !== 0).toBe(false);
+
+    const extKeyUsage = requireExtension(extensions, "2.5.29.37");
+    expect(extKeyUsage.critical).toBe(false);
+    const ekuOids = parseDer(extKeyUsage.value).children.map((child) => decodeOid(child.value));
+    expect(ekuOids).toStrictEqual(["1.3.6.1.5.5.7.3.1"]);
   });
 
   it("logs through the logger option only", () => {

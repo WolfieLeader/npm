@@ -173,9 +173,6 @@ catalogs:
     '@types/node':
       specifier: 26.6.6
       version: 26.6.6
-    '@types/node-forge':
-      specifier: 1.3.14
-      version: 1.3.14
     cookie:
       specifier: 2.0.1
       version: 2.0.1
@@ -191,9 +188,6 @@ catalogs:
     knip:
       specifier: 6.44.1
       version: 6.44.1
-    node-forge:
-      specifier: 1.4.4
-      version: 1.4.4
     oxfmt:
       specifier: 0.76.0
       version: 0.76.0
@@ -479,12 +473,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
-      '@types/node-forge':
-        specifier: 'catalog:'
-        version: 1.3.14
-      node-forge:
-        specifier: 'catalog:'
-        version: 1.4.4
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -1627,9 +1615,6 @@ packages:
   '@types/mime@1.3.5':
     resolution: {integrity: sha512-/pyBZWSLD2n0dcHE3hq8s8ZvcETHtEuF+3E7XVt0Ig2nvsVQXdghHVcEkIWjy9A0wKfTn97a/PSDYohKIlnP/w==}
 
-  '@types/node-forge@1.3.14':
-    resolution: {integrity: sha512-mhVF2BnD4BO+jtOp7z1CdzaK4mbuK0LLQYAvdOLqHTavxFNq4zA1EmYkpnFjP8HOUzedfQkRnp0E2ulSAYSzAw==}
-
   '@types/node@20.19.43':
     resolution: {integrity: sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA==}
 
@@ -2499,10 +2484,6 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
-
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
-    engines: {node: '>= 6.13.0'}
 
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
@@ -3741,10 +3722,6 @@ snapshots:
 
   '@types/mime@1.3.5': {}
 
-  '@types/node-forge@1.3.14':
-    dependencies:
-      '@types/node': 26.6.6
-
   '@types/node@20.19.43':
     dependencies:
       undici-types: 6.21.0
@@ -4570,8 +4547,6 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
-
-  node-forge@1.4.4: {}
 
   object-assign@4.1.1: {}
 

@@ -2,12 +2,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import forge from "node-forge";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateCerts } from "../index.js";
+import { makeTestCert, ONE_YEAR_MS, readCertExtensions, readCertSerial, readSanEntries } from "./__helpers__.js";
 
 const OPTS = {} as const;
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 describe("generateCerts", () => {
   let tmpDir: string;
@@ -35,31 +34,28 @@ describe("generateCerts", () => {
     const certsPath = makeTmpDir();
     const { cert: certPem } = generateCerts({ certsPath, ...OPTS });
 
-    const cert = forge.pki.certificateFromPem(certPem);
-    const cn: unknown = cert.subject.getField("CN");
-    expect(cn).toHaveProperty("value", "localhost");
+    const cert = new crypto.X509Certificate(certPem);
+    expect(cert.subject).toBe("CN=localhost");
+    expect(cert.checkHost("localhost", { subject: "never" })).toBe("localhost");
+    expect(cert.checkIP("127.0.0.1")).toBe("127.0.0.1");
+    expect(cert.checkIP("::1")).toBe("::1");
 
-    const sanExt = cert.getExtension("subjectAltName") as { altNames: { type: number; value?: string; ip?: string }[] };
-    expect(sanExt.altNames.map(({ type, value, ip }) => (type === 7 ? { type, ip } : { type, value }))).toStrictEqual([
+    const sanExt = readCertExtensions(cert.raw).get("2.5.29.17");
+    expect(sanExt?.critical).toBe(false);
+    const altNames = sanExt === undefined ? [] : readSanEntries(sanExt.value);
+    expect(altNames).toStrictEqual([
       { type: 2, value: "localhost" },
       { type: 7, ip: "127.0.0.1" },
       { type: 7, ip: "::1" },
     ]);
-
-    const dnsNames = sanExt.altNames.filter((a) => a.type === 2).map((a) => a.value);
-    const ips = sanExt.altNames.filter((a) => a.type === 7).map((a) => a.ip);
-
-    expect(dnsNames).toContain("localhost");
-    expect(ips).toContain("127.0.0.1");
-    expect(ips).toContain("::1");
   });
 
   it("generated cert has 1-year validity", () => {
     const certsPath = makeTmpDir();
     const { cert: certPem } = generateCerts({ certsPath, ...OPTS });
 
-    const cert = forge.pki.certificateFromPem(certPem);
-    const diff = cert.validity.notAfter.getTime() - cert.validity.notBefore.getTime();
+    const cert = new crypto.X509Certificate(certPem);
+    const diff = Date.parse(cert.validTo) - Date.parse(cert.validFrom);
 
     expect(diff).toBeGreaterThanOrEqual(ONE_YEAR_MS - 5000);
     expect(diff).toBeLessThanOrEqual(ONE_YEAR_MS + 5000);
@@ -93,23 +89,20 @@ describe("generateCerts", () => {
   it("regenerates expired certs", () => {
     const certsPath = makeTmpDir();
 
-    const keys = forge.pki.rsa.generateKeyPair(2048);
-    const expiredCert = forge.pki.createCertificate();
-    expiredCert.publicKey = keys.publicKey;
-    expiredCert.serialNumber = "01";
-    expiredCert.validity.notBefore = new Date(Date.now() - 2 * ONE_YEAR_MS);
-    expiredCert.validity.notAfter = new Date(Date.now() - ONE_YEAR_MS);
-    expiredCert.setSubject([{ name: "commonName", value: "localhost" }]);
-    expiredCert.setIssuer([{ name: "commonName", value: "localhost" }]);
-    expiredCert.sign(keys.privateKey, forge.md.sha256.create());
+    const expired = makeTestCert({
+      serial: Uint8Array.of(0x01),
+      notBefore: new Date(Date.now() - 2 * ONE_YEAR_MS),
+      notAfter: new Date(Date.now() - ONE_YEAR_MS),
+      sans: false,
+    });
 
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(keys.privateKey), { mode: 0o600 });
-    fs.writeFileSync(path.join(certsPath, "cert.pem"), forge.pki.certificateToPem(expiredCert));
+    fs.writeFileSync(path.join(certsPath, "key.pem"), expired.keyPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(certsPath, "cert.pem"), expired.certPem);
 
     const result = generateCerts({ certsPath, ...OPTS });
-    const newCert = forge.pki.certificateFromPem(result.cert);
+    const newCert = new crypto.X509Certificate(result.cert);
 
-    expect(newCert.validity.notAfter.getTime()).toBeGreaterThan(Date.now());
+    expect(Date.parse(newCert.validTo)).toBeGreaterThan(Date.now());
   });
 
   it("creates certsPath directory if it does not exist", () => {
@@ -223,8 +216,12 @@ describe("generateCerts", () => {
     const certsPath = makeTmpDir();
     const first = generateCerts({ certsPath, ...OPTS });
 
-    const otherKeys = forge.pki.rsa.generateKeyPair(2048);
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(otherKeys.privateKey));
+    const { privateKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs1", format: "pem" },
+    });
+    fs.writeFileSync(path.join(certsPath, "key.pem"), privateKey);
     fs.chmodSync(path.join(certsPath, "key.pem"), 0o600);
 
     const second = generateCerts({ certsPath, ...OPTS });
@@ -236,137 +233,81 @@ describe("generateCerts", () => {
   it("regenerates when cert is not yet valid", () => {
     const certsPath = makeTmpDir();
 
-    const keys = forge.pki.rsa.generateKeyPair(2048);
-    const futureCert = forge.pki.createCertificate();
-    futureCert.publicKey = keys.publicKey;
-    futureCert.serialNumber = "02";
-    futureCert.validity.notBefore = new Date(Date.now() + 10 * 60 * 1000);
-    futureCert.validity.notAfter = new Date(Date.now() + ONE_YEAR_MS);
-    futureCert.setSubject([{ name: "commonName", value: "localhost" }]);
-    futureCert.setIssuer([{ name: "commonName", value: "localhost" }]);
-    futureCert.setExtensions([
-      {
-        name: "subjectAltName",
-        altNames: [
-          { type: 2, value: "localhost" },
-          { type: 7, ip: "127.0.0.1" },
-          { type: 7, ip: "::1" },
-        ],
-      },
-    ]);
-    futureCert.sign(keys.privateKey, forge.md.sha256.create());
+    const future = makeTestCert({
+      serial: Uint8Array.of(0x02),
+      notBefore: new Date(Date.now() + 10 * 60 * 1000),
+      notAfter: new Date(Date.now() + ONE_YEAR_MS),
+    });
 
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(keys.privateKey), { mode: 0o600 });
-    fs.writeFileSync(path.join(certsPath, "cert.pem"), forge.pki.certificateToPem(futureCert));
+    fs.writeFileSync(path.join(certsPath, "key.pem"), future.keyPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(certsPath, "cert.pem"), future.certPem);
 
     const result = generateCerts({ certsPath, ...OPTS });
-    const cert = forge.pki.certificateFromPem(result.cert);
-    expect(cert.validity.notBefore.getTime()).toBeLessThanOrEqual(Date.now() + 5 * 60 * 1000);
+    const cert = new crypto.X509Certificate(result.cert);
+    expect(Date.parse(cert.validFrom)).toBeLessThanOrEqual(Date.now() + 5 * 60 * 1000);
   });
 
   it("keeps a valid cert whose CN is not localhost", () => {
     const certsPath = makeTmpDir();
 
-    const keys = forge.pki.rsa.generateKeyPair(2048);
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keys.publicKey;
-    cert.serialNumber = "03";
-    cert.validity.notBefore = new Date(Date.now() - 60_000);
-    cert.validity.notAfter = new Date(Date.now() + ONE_YEAR_MS);
-    cert.setSubject([{ name: "commonName", value: "example.com" }]);
-    cert.setIssuer([{ name: "commonName", value: "example.com" }]);
-    cert.setExtensions([
-      {
-        name: "subjectAltName",
-        altNames: [
-          { type: 2, value: "localhost" },
-          { type: 7, ip: "127.0.0.1" },
-          { type: 7, ip: "::1" },
-        ],
-      },
-    ]);
-    cert.sign(keys.privateKey, forge.md.sha256.create());
+    const custom = makeTestCert({
+      serial: Uint8Array.of(0x03),
+      subject: { commonName: "example.com" },
+    });
 
-    const certPem = forge.pki.certificateToPem(cert);
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(keys.privateKey), { mode: 0o600 });
-    fs.writeFileSync(path.join(certsPath, "cert.pem"), certPem);
+    fs.writeFileSync(path.join(certsPath, "key.pem"), custom.keyPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(certsPath, "cert.pem"), custom.certPem);
 
     const result = generateCerts({ certsPath, ...OPTS });
-    expect(result.cert).toBe(certPem);
+    expect(result.cert).toBe(custom.certPem);
   });
 
   it("regenerates when SANs are missing", () => {
     const certsPath = makeTmpDir();
 
-    const keys = forge.pki.rsa.generateKeyPair(2048);
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keys.publicKey;
-    cert.serialNumber = "04";
-    cert.validity.notBefore = new Date(Date.now() - 60_000);
-    cert.validity.notAfter = new Date(Date.now() + ONE_YEAR_MS);
-    cert.setSubject([{ name: "commonName", value: "localhost" }]);
-    cert.setIssuer([{ name: "commonName", value: "localhost" }]);
-    cert.setExtensions([
-      {
-        name: "subjectAltName",
-        altNames: [{ type: 2, value: "localhost" }],
-      },
-    ]);
-    cert.sign(keys.privateKey, forge.md.sha256.create());
+    const missingIps = makeTestCert({
+      serial: Uint8Array.of(0x04),
+      sans: { dns: ["localhost"] },
+    });
 
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(keys.privateKey), { mode: 0o600 });
-    fs.writeFileSync(path.join(certsPath, "cert.pem"), forge.pki.certificateToPem(cert));
+    fs.writeFileSync(path.join(certsPath, "key.pem"), missingIps.keyPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(certsPath, "cert.pem"), missingIps.certPem);
 
     const result = generateCerts({ certsPath, ...OPTS });
-    const newCert = forge.pki.certificateFromPem(result.cert);
+    const newCert = new crypto.X509Certificate(result.cert);
 
-    const san = newCert.getExtension("subjectAltName") as { altNames: { type: number; value?: string; ip?: string }[] };
-    const ips = san.altNames.filter((a) => a.type === 7).map((a) => a.ip);
-    expect(ips).toContain("127.0.0.1");
-    expect(ips).toContain("::1");
+    expect(newCert.checkHost("localhost", { subject: "never" })).toBe("localhost");
+    expect(newCert.checkIP("127.0.0.1")).toBe("127.0.0.1");
+    expect(newCert.checkIP("::1")).toBe("::1");
   });
 
   it("regenerates when key size is too weak", () => {
     const certsPath = makeTmpDir();
 
-    const keys = forge.pki.rsa.generateKeyPair(1024);
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keys.publicKey;
-    cert.serialNumber = "05";
-    cert.validity.notBefore = new Date(Date.now() - 60_000);
-    cert.validity.notAfter = new Date(Date.now() + ONE_YEAR_MS);
-    cert.setSubject([{ name: "commonName", value: "localhost" }]);
-    cert.setIssuer([{ name: "commonName", value: "localhost" }]);
-    cert.setExtensions([
-      {
-        name: "subjectAltName",
-        altNames: [
-          { type: 2, value: "localhost" },
-          { type: 7, ip: "127.0.0.1" },
-          { type: 7, ip: "::1" },
-        ],
-      },
-    ]);
-    cert.sign(keys.privateKey, forge.md.sha256.create());
+    const weak = makeTestCert({
+      modulusLength: 1024,
+      serial: Uint8Array.of(0x05),
+    });
 
-    fs.writeFileSync(path.join(certsPath, "key.pem"), forge.pki.privateKeyToPem(keys.privateKey), { mode: 0o600 });
-    fs.writeFileSync(path.join(certsPath, "cert.pem"), forge.pki.certificateToPem(cert));
+    fs.writeFileSync(path.join(certsPath, "key.pem"), weak.keyPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(certsPath, "cert.pem"), weak.certPem);
 
     const result = generateCerts({ certsPath, ...OPTS });
-    const newCert = forge.pki.certificateFromPem(result.cert);
-    const pubKey = newCert.publicKey as { n?: { bitLength?: () => number } };
-    expect(pubKey.n?.bitLength?.()).toBeGreaterThanOrEqual(2048);
+    const newCert = new crypto.X509Certificate(result.cert);
+    expect(newCert.publicKey.asymmetricKeyType).toBe("rsa");
+    expect(newCert.publicKey.asymmetricKeyDetails?.modulusLength).toBeGreaterThanOrEqual(2048);
   });
 
   it("generates a positive non-zero serial number", () => {
     const certsPath = makeTmpDir();
     const { cert: certPem } = generateCerts({ certsPath, ...OPTS });
-    const cert = forge.pki.certificateFromPem(certPem);
+    const cert = new crypto.X509Certificate(certPem);
 
     expect(cert.serialNumber).toMatch(/^[0-9a-f]+$/i);
-    expect(cert.serialNumber).not.toBe("0");
-    const firstByte = Number.parseInt(cert.serialNumber.slice(0, 2), 16);
-    expect((firstByte & 0x80) === 0).toBe(true);
+    expect(cert.serialNumber).not.toMatch(/^0+$/);
+    const serialBytes = readCertSerial(cert.raw);
+    expect(serialBytes.some((byte) => byte !== 0)).toBe(true);
+    expect(((serialBytes[0] ?? 0) & 0x80) === 0).toBe(true);
   });
 
   it("evicts lock file with garbage (non-numeric) content via stale timeout", () => {

@@ -11,13 +11,11 @@ catalog:
   "@arethetypeswrong/core": 0.18.5
   "@oxlint/plugins": 1.90.0
   "@types/node": 26.6.6
-  "@types/node-forge": 1.3.14
   cookie: 2.0.1
   esbuild: 0.28.2
   eslint-plugin-regexp: 3.3.3
   fast-check: 4.10.2
   knip: 6.44.1
-  node-forge: 1.4.4
   oxfmt: 0.76.0
   oxlint: 1.90.0
   oxlint-tsgolint: 7.0.2005

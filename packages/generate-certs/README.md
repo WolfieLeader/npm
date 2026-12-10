@@ -186,7 +186,7 @@ import type { GenerateCertsOptions } from "generate-certs";
 
 ## Credits 🙏
 
-Earlier versions were built on [node-forge](https://www.npmjs.com/package/node-forge). Its tests still use it to build fixtures and to parse generated certificates independently.
+Earlier versions were built on [node-forge](https://www.npmjs.com/package/node-forge). Tests now use Node's native `node:crypto` `X509Certificate` (and OpenSSL where available) to verify generated certificates.
 
 ## Contributions 🤝
 

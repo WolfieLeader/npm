@@ -10,7 +10,7 @@ catalogMode: strict
 catalog:
   "@arethetypeswrong/core": 0.18.5
   "@oxlint/plugins": 1.90.0
-  "@types/node": 26.6.6
+  "@types/node": 26.6.11
   cookie: 2.0.1
   esbuild: 0.28.2
   eslint-plugin-regexp: 3.3.3

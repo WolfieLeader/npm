@@ -1,6 +1,7 @@
 import { parseCookie } from "cookie";
 import * as fc from "fast-check";
 import { describe, expect, test, vi } from "vitest";
+
 import { getCookie, setCookie } from "~/index.js";
 import type { CookieLogger, CookieOptions, CookieRequest, CookieResponse } from "~/index.js";
 

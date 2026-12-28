@@ -1,8 +1,11 @@
 import type { Buffer } from "node:buffer";
+
 import { $fmtResultErr } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $guard } from "~/helpers/guard.js";
 import type { Encoding } from "~/helpers/types.js";
+
 import { $convertBytesToStr, $convertEncoding, $convertStrToBytes } from "./node-encode.js";
 
 /**

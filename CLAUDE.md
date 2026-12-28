@@ -9,8 +9,8 @@ This monorepo publishes small TypeScript libraries to npm: `cipher-kit`, `compre
 Use Node 26 (`.node-version`) and the pnpm in `packageManager`. Run every command from the repo root.
 
 - `pnpm install`: install. It also points git at `.githooks/`.
-- `pnpm verify`: CI's checks, stopping at the first failure, plus gitleaks, actionlint and zizmor when installed.
-  Run it after each change and before you push. The Node matrix, Bun, Deno and the security scans run only in CI.
+- `pnpm verify`: CI's checks, stopping at the first failure, plus betterleaks, gitleaks, actionlint and zizmor
+  when installed. Run it after each change and before you push. The Node matrix, Bun, Deno and the security scans run only in CI.
 - `pnpm build`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm fmt`: Turbo tasks and the formatter.
 - `pnpm smoke`, `pnpm knip`: packed-tarball imports and types, unused code. The build itself runs publint and attw.
 - `pnpm workers`: cipher-kit and compress-kit inside workerd, the Cloudflare Workers runtime.
@@ -82,7 +82,9 @@ People and agents copy what they see. The codebase and its checks carry the rule
 - Dependabot opens grouped weekly PRs. pnpm's `minimumReleaseAge` holds a new version back for a day.
 - To adopt a release sooner, add its exact `name@version` to `minimumReleaseAgeExclude`; pnpm prunes the entry later.
 - Dependabot cannot update tools a workflow downloads with curl, or CI's Bun and Deno versions. The weekly `Tool pins` workflow (`pnpm tool-pins`) fails when one is behind; bump a URL version and its SHA-256 together.
-- On an oxlint upgrade, recheck the rules marked nursery in `.oxlintrc.json`.
+- `coding-kit` v0.5.0 (`23f3b2c5`) holds the shared oxlint, oxfmt, knip and tsconfig base. `oxlint.config.ts` adds this
+  repo's own rules. `.claude/settings.json`, `.claude/hooks/git-restore.mts` and `.betterleaks.toml` are copies from that
+  commit. To upgrade, bump the package and copy those files again from the new release.
 - modern-cookies bundles `cookie`, so a `cookie` bump reaches users only through a modern-cookies release.
 - cipher-kit's Workers check runs local workerd, which has no PBKDF2 cap. Deployed Workers cap it at 100,000 iterations.
 

@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
+
 import { tryCompress, tryCompressObj, tryDecompress, tryDecompressObj } from "~/index.js";
 import type { CompressOptions, DecompressOptions } from "~/index.js";
 

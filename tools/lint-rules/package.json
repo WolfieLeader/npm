@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --type-aware -c ../../.oxlintrc.json ."
+    "lint": "oxlint --type-aware -c ../../oxlint.config.ts ."
   },
   "devDependencies": {
     "@oxlint/plugins": "catalog:",

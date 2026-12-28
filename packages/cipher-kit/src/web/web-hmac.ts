@@ -1,9 +1,11 @@
 import { $err, $fmtError, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $timingSafeEqual } from "~/helpers/compare.js";
 import type { HmacOptions, VerifyHmacOptions } from "~/helpers/types.js";
 import { $validateHmac, $validateVerifyHmac } from "~/helpers/validate-hmac.js";
 import type { VerifyHmacInput } from "~/helpers/validate-hmac.js";
+
 import { $convertBytesToStr } from "./web-encode.js";
 
 async function $sign(

@@ -1,6 +1,7 @@
 import type { Result } from "@internal/helpers";
 import { $fmtResultErr } from "@internal/helpers";
 import { describe, expect, test } from "vitest";
+
 import * as cipherKit from "~/export.js";
 
 type Fn = (...args: unknown[]) => unknown;

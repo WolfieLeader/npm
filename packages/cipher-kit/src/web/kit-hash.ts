@@ -1,7 +1,9 @@
 import { $fmtResultErr } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $guardAsync } from "~/helpers/guard.js";
 import type { HashOptions, HashPasswordOptions, VerifyPasswordOptions } from "~/helpers/types.js";
+
 import { $hash, $hashPassword, $verifyPassword } from "./web-hash.js";
 
 /**

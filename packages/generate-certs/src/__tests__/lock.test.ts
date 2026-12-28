@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { threadId } from "node:worker_threads";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { $evictStaleLock, $isProcessAlive, $pidNamespace, $withLock } from "../lock.js";
 
 function errno(code: string) {

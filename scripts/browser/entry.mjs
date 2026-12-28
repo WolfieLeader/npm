@@ -3,6 +3,7 @@
 // (matching both Browsers and Convex default V8 functions).
 import * as web from "cipher-kit/web-api";
 import { compress, decompress } from "compress-kit";
+
 import { AAD, SECRET, bytesEqual, runChecks } from "../workers/checks.mjs";
 
 const LARGE_BYTES = 262_144;

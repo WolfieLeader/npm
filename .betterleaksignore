@@ -1,0 +1,5 @@
+# SHA-256 of exact values that are no secret. Each is old generate-certs test source: the private-key rule matches from
+# the string in `toContain("-----BEGIN RSA PRIVATE KEY-----")` to the next "KEY-----". None holds key material.
+7824d9b7e8520903cd6af062a0546ffbd4a5e282364dda4e1932b81b3fe4d34c
+c768411e4082f0369d22bc92a95f30b26f6a610ce710ca05d9c954711c838a49
+6233e2e8ff6c0adbcc17daf0830dd88b665353d6fc3b7470313655f7df0c4819

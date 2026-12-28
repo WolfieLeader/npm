@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
+
 import { generateCerts } from "../index.js";
 import { makeTestCert, ONE_YEAR_MS, readCertExtensions, readCertSerial, readSanEntries } from "./__helpers__.js";
 

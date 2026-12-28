@@ -28,13 +28,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      # The checksum is the release's osv-scanner_SHA256SUMS entry, re-hashed on 2026-11-03.
-      - name: Install osv-scanner 2.7.0
+      # The checksum is GitHub's asset digest for the release, checked on 2026-12-29.
+      - name: Install osv-scanner 2.8.1
         env:
-          OSV_SHA256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+          OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -fsSLo "$RUNNER_TEMP/bin/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+          curl -fsSLo "$RUNNER_TEMP/bin/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
           echo "$OSV_SHA256  $RUNNER_TEMP/bin/osv-scanner" | sha256sum --check --strict
           chmod +x "$RUNNER_TEMP/bin/osv-scanner"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -64,13 +64,13 @@ jobs:
           ref: 16b9e6d45f10649f6a531ec4838ed9924372c3bc
           path: .semgrep-rules
           persist-credentials: false
-      # The checksum is GitHub's asset digest for the release, re-hashed on 2026-11-03.
-      - name: Install Opengrep 1.33.1
+      # The checksum is GitHub's asset digest for the release, checked on 2026-12-29.
+      - name: Install Opengrep 2.2.0
         env:
-          OPENGREP_SHA256: 46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+          OPENGREP_SHA256: c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -fsSLo "$RUNNER_TEMP/bin/opengrep" https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_x86
+          curl -fsSLo "$RUNNER_TEMP/bin/opengrep" https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86
           echo "$OPENGREP_SHA256  $RUNNER_TEMP/bin/opengrep" | sha256sum --check --strict
           chmod +x "$RUNNER_TEMP/bin/opengrep"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

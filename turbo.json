@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
-  "globalDependencies": ["tsconfig.base.json", ".oxlintrc.json", ".node-version"],
+  "globalDependencies": ["tsconfig.base.json", "oxlint.config.ts", ".node-version"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

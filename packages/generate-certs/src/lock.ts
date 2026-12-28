@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { threadId } from "node:worker_threads";
+
 import { $errorCode } from "./error-code.js";
 
 const LOCK_FILE = ".generate-certs.lock";
@@ -23,6 +24,7 @@ export function $pidNamespace(): string {
   try {
     return fs.readlinkSync("/proc/self/ns/pid").replaceAll(/\D/g, "");
   } catch {
+    // No /proc to read: macOS, Windows or a restricted container.
     return "";
   }
 }
@@ -127,6 +129,7 @@ export function $evictStaleLock(lockPath: string): boolean {
   try {
     fs.renameSync(lockPath, tombstone);
   } catch {
+    // Another process moved the lock first, or it cannot be moved: the caller's bounded retry settles both.
     return true;
   }
 

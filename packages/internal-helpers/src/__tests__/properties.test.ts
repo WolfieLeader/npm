@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
+
 import { $convertBytesToStr, $convertStrToBytes, ENCODING } from "~/encode.js";
 import { $parseToObj, $stringifyObj } from "~/object.js";
 import { $isWellFormedStr } from "~/validate.js";

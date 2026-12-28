@@ -1,13 +1,16 @@
 import { Buffer } from "node:buffer";
 import nodeCrypto from "node:crypto";
+
 import { $err, $fmtError, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import type { HashOptions, HashPasswordOptions, VerifyPasswordOptions } from "~/helpers/types.js";
 import {
   $validateHashOptions,
   $validateHashPasswordOptions,
   $validateVerifyPasswordOptions,
 } from "~/helpers/validate.js";
+
 import { $convertBytesToStr, $convertStrToBytes } from "./node-encode.js";
 
 export function $hash(data: string, options: HashOptions = {}): Result<string> {

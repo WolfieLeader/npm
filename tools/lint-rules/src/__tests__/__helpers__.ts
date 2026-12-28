@@ -49,7 +49,7 @@ function readReport(stdout: string, output: string, status: number | null): Find
   const report: unknown = JSON.parse(stdout);
   const diagnostics = isRecord(report) ? report["diagnostics"] : undefined;
 
-  if (!Array.isArray(diagnostics)) throw new Error(`oxlint's report has no diagnostics list:\n${output}`);
+  if (!Array.isArray(diagnostics)) throw new TypeError(`oxlint's report has no diagnostics list:\n${output}`);
 
   const findings = diagnostics.map((diagnostic: unknown) => toFinding(diagnostic));
   const crashes = findings.filter((finding) => finding.code === undefined);

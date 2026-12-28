@@ -31,7 +31,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --type-aware -c ../../.oxlintrc.json .",
+    "lint": "oxlint --type-aware -c ../../oxlint.config.ts .",
     "prepublishOnly": "turbo run build --filter=generate-certs"
   },
   "devDependencies": {

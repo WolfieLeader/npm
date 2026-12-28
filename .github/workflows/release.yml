@@ -121,6 +121,16 @@ jobs:
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
             exit 1
           fi
+      # GitHub refuses a release whose commit has other workflow files than main has now, and npm would already have
+      # the version by then. If main moves right after this check and the `release` job fails, do not publish again:
+      # run `gh release create` by hand for the published commit.
+      - name: Refuse to publish when main has moved on
+        run: |
+          head=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at $head now, and this run tested $GITHUB_SHA. Run the workflow again on main."
+            exit 1
+          fi
       # Without --tag, npm makes a stable release `latest` and refuses an older version.
       # A beta gets --tag beta so it never becomes what `npm install` picks.
       - name: Publish with OIDC provenance
@@ -159,8 +169,26 @@ jobs:
           if [[ "$VERSION" == *-beta.* ]]; then
             args+=(--prerelease)
           fi
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # GitHub ignores --target for a tag that already exists, so check where that tag points.
+          if found=$(tag_commit 2>"$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub did not say whether it has the tag $tag."
+            exit 1
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" "${args[@]}"
           else
             gh release create "$tag" "${args[@]}"
           fi
+          # Check again: a tag can appear between the first check and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"

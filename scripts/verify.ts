@@ -5,9 +5,13 @@ import { spawnSync } from "node:child_process";
 const steps = ["fmt:check", "lint", "typecheck", "test", "build", "smoke", "workers"] as const;
 const postBrowserSteps = ["changelogs", "knip"] as const;
 
-// CI runs these binaries too. Running them here catches most of what those CI jobs catch; zizmor's online
+// CI runs these binaries too, except betterleaks, whose rules add to gitleaks'. Running them here catches most of what those CI jobs catch; zizmor's online
 // audits and the security workflow run only in CI.
 const tools: readonly (readonly [name: string, args: readonly string[]])[] = [
+  [
+    "betterleaks",
+    ["git", "--no-banner", "--redact", "--config", ".betterleaks.toml", "--ignore-file", ".betterleaksignore"],
+  ],
   ["gitleaks", ["git", "--redact", "--no-banner", "--config", ".gitleaks.toml", "."]],
   ["actionlint", []],
   ["zizmor", ["--offline", "--min-severity", "medium", "."]],

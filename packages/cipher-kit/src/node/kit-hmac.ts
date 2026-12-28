@@ -1,7 +1,9 @@
 import { $fmtResultErr } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $guard } from "~/helpers/guard.js";
 import type { HmacOptions, VerifyHmacOptions } from "~/helpers/types.js";
+
 import { $hmac, $verifyHmac } from "./node-hmac.js";
 
 /**

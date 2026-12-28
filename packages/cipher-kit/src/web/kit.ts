@@ -1,7 +1,9 @@
 import { $fmtResultErr } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $guardAsync } from "~/helpers/guard.js";
 import type { CreateSecretKeyOptions, DecryptOptions, EncryptOptions } from "~/helpers/types.js";
+
 import { $decrypt, $decryptObj, $encrypt, $encryptObj } from "./web-encrypt.js";
 import type { WebKeyring } from "./web-keyring.js";
 import { $createSecretKey, $isWebSecretKey } from "./web-secret-key.js";

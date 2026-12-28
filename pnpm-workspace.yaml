@@ -9,23 +9,24 @@ catalogMode: strict
 
 catalog:
   "@arethetypeswrong/core": 0.18.5
-  "@oxlint/plugins": 1.90.0
-  "@types/node": 26.6.6
+  "@oxlint/plugins": 1.99.0
+  "@types/node": 26.6.12
+  coding-kit: 0.5.0
   cookie: 2.0.1
   esbuild: 0.28.2
   eslint-plugin-regexp: 3.3.3
-  fast-check: 4.10.2
-  knip: 6.44.1
-  oxfmt: 0.76.0
-  oxlint: 1.90.0
-  oxlint-tsgolint: 7.0.2005
+  fast-check: 4.11.1
+  knip: 6.59.0
+  oxfmt: 0.84.0
+  oxlint: 1.99.0
+  oxlint-tsgolint: 7.1.2000
   publint: 0.3.25
-  tsdown: 0.23.4
-  tsx: 4.23.15
-  turbo: 2.11.10
-  typescript: 7.0.2
-  vitest: 5.1.0
-  workerd: 1.20261102.1
+  tsdown: 0.23.13
+  tsx: 4.23.16
+  turbo: 2.11.17
+  typescript: 7.1.2
+  vitest: 5.1.2
+  workerd: 1.20261223.1
 
 catalogs:
   # The Node.js types of engines.node's floor. `pnpm typecheck` checks every package against them.
@@ -39,9 +40,9 @@ catalogs:
     express: 5.3.0
     "@types/express": 5.0.6
   nestjs:
-    "@nestjs/common": 12.3.2
-    "@nestjs/core": 12.3.2
-    "@nestjs/platform-express": 12.3.2
+    "@nestjs/common": 12.7.6
+    "@nestjs/core": 12.7.6
+    "@nestjs/platform-express": 12.7.6
     reflect-metadata: 0.2.2
     rxjs: 7.8.2
 
@@ -57,30 +58,8 @@ minimumReleaseAge: 1440
 # Waive the wait only for an urgent security patch: list `name@version`, then delete the entry once that version is a day old.
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  # Adopted the day they shipped, by the owner's call. Exact versions only, so later releases wait the full day.
-  - oxfmt@0.76.0
-  - "@oxfmt/binding-android-arm-eabi@0.76.0"
-  - "@oxfmt/binding-android-arm64@0.76.0"
-  - "@oxfmt/binding-darwin-arm64@0.76.0"
-  - "@oxfmt/binding-darwin-x64@0.76.0"
-  - "@oxfmt/binding-freebsd-x64@0.76.0"
-  - "@oxfmt/binding-linux-arm-gnueabihf@0.76.0"
-  - "@oxfmt/binding-linux-arm-musleabihf@0.76.0"
-  - "@oxfmt/binding-linux-arm64-gnu@0.76.0"
-  - "@oxfmt/binding-linux-arm64-musl@0.76.0"
-  - "@oxfmt/binding-linux-ppc64-gnu@0.76.0"
-  - "@oxfmt/binding-linux-riscv64-gnu@0.76.0"
-  - "@oxfmt/binding-linux-riscv64-musl@0.76.0"
-  - "@oxfmt/binding-linux-s390x-gnu@0.76.0"
-  - "@oxfmt/binding-linux-x64-gnu@0.76.0"
-  - "@oxfmt/binding-linux-x64-musl@0.76.0"
-  - "@oxfmt/binding-openharmony-arm64@0.76.0"
-  - "@oxfmt/binding-win32-arm64-msvc@0.76.0"
-  - "@oxfmt/binding-win32-ia32-msvc@0.76.0"
-  - "@oxfmt/binding-win32-x64-msvc@0.76.0"
-  - vitest@5.1.0
-  - "@vitest/mocker@5.1.0"
-  - "@vitest/spy@5.1.0"
+  # Adopted the day it shipped, by the owner's call. An exact version only, so later releases wait the full day.
+  - coding-kit@0.5.0
 
 # Fail an install when a package version lost the trust evidence (provenance or trusted publishing) of earlier releases.
 trustPolicy: no-downgrade

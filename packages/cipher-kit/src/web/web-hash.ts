@@ -1,5 +1,6 @@
 import { $err, $fmtError, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $timingSafeEqual } from "~/helpers/compare.js";
 import type { HashOptions, HashPasswordOptions, VerifyPasswordOptions } from "~/helpers/types.js";
 import {
@@ -7,6 +8,7 @@ import {
   $validateHashPasswordOptions,
   $validateVerifyPasswordOptions,
 } from "~/helpers/validate.js";
+
 import { $convertBytesToStr, $convertStrToBytes, textEncoder } from "./web-encode.js";
 
 export async function $hash(data: string, options: HashOptions = {}): Promise<Result<string>> {

@@ -1,8 +1,10 @@
 import { $err, $fmtError, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import type { DIGEST_ALGORITHMS, ENCRYPTION_ALGORITHMS } from "~/helpers/consts.js";
 import type { CreateSecretKeyOptions, EncryptionAlgorithm } from "~/helpers/types.js";
 import { $isObj, $validateCreateSecretKeyOptions, $validateSecretKeyBase } from "~/helpers/validate.js";
+
 import { textEncoder } from "./web-encode.js";
 
 declare const __brand: unique symbol;

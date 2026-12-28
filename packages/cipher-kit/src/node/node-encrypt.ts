@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import nodeCrypto from "node:crypto";
+
 import {
   $err,
   $fmtError,
@@ -11,6 +12,7 @@ import {
   $stringifyObj,
 } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { GCM_IV_LENGTH, GCM_TAG_BYTES, STRING_ENVELOPE_VERSION } from "~/helpers/consts.js";
 import { $buildEnvelopeAad, $parseKeyringStringEnvelope, ENVELOPE_DOMAIN } from "~/helpers/envelope.js";
 import type { ParsedKeyringString } from "~/helpers/envelope.js";
@@ -21,6 +23,7 @@ import {
   $resolveAdditionalData,
   matchEncryptedPattern,
 } from "~/helpers/validate.js";
+
 import { $convertBytesToStr, $convertStrToBytes } from "./node-encode.js";
 import { $isNodeKeyring } from "./node-keyring.js";
 import type { NodeKeyring } from "./node-keyring.js";

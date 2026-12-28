@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { expect } from "vitest";
+
 import type { CipherEncoding } from "~/helpers/types.js";
 
 // Any code point, without lone surrogates, with half the characters drawn from known edge cases.

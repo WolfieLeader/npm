@@ -1,6 +1,9 @@
-import { describe, expect, test } from "vitest";
-import { nodeKit, webKit } from "~/export.js";
 import { Buffer } from "node:buffer";
+
+import { describe, expect, test } from "vitest";
+
+import { nodeKit, webKit } from "~/export.js";
+
 import { data, encodedPattern, repeated, stringMatching, withNative } from "./__helpers__.js";
 
 describe("Hashing", () => {

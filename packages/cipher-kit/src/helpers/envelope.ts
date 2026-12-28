@@ -1,5 +1,6 @@
 import { $err, $isPlainObj, $newStrictUtf8Decoder, $ok, textEncoder } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import {
   BINARY_ENVELOPE_VERSION,
   GCM_IV_LENGTH,

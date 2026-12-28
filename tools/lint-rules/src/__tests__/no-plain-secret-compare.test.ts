@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+
 import { lintRule } from "./__helpers__.ts";
 
 const plain = [

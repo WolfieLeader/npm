@@ -1,6 +1,8 @@
 import https from "node:https";
 import path from "node:path";
+
 import { generateCerts } from "generate-certs";
+
 import { createApp } from "./app.js";
 
 const app = createApp();

@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+
 import { deleteCookie, getCookie, setCookie } from "~/index.js";
 import type { CookieLogger, CookieOptions, CookieRequest, CookieResponse } from "~/index.js";
 

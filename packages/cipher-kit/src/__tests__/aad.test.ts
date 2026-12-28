@@ -1,10 +1,13 @@
 import { Buffer } from "node:buffer";
+
 import { describe, expect, test } from "vitest";
+
 import { nodeKit, webKit } from "~/export.js";
 import type { DecryptOptions, EncryptOptions } from "~/export.js";
+
 import { aad } from "./__aad-fixtures__.js";
-import { v3 } from "./__v3-fixtures__.js";
 import { cipherPattern, data, failure, runtimeFailure, secret, smallObj, stringMatching } from "./__helpers__.js";
+import { v3 } from "./__v3-fixtures__.js";
 
 const NODE_AUTH_FAILURE = failure(
   "node decrypt: Failed to decrypt data",

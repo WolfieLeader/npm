@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+
 import { nodeKit, webKit } from "~/export.js";
 import { $randomCode, $rejectionLimit, $uuidV7 } from "~/helpers/random.js";
 import type { FillRandom } from "~/helpers/random.js";
+
 import { encodedPattern, failure } from "./__helpers__.js";
 
 const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;

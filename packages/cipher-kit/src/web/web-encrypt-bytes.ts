@@ -1,5 +1,6 @@
 import { $err, $fmtError, $isPlainObj, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { GCM_IV_LENGTH } from "~/helpers/consts.js";
 import {
   $buildEnvelopeAad,
@@ -9,6 +10,7 @@ import {
 } from "~/helpers/envelope.js";
 import type { DecryptBytesOptions, EncryptBytesOptions } from "~/helpers/types.js";
 import { $resolveAdditionalData } from "~/helpers/validate.js";
+
 import { $isWebKeyring } from "./web-keyring.js";
 import type { WebKeyring } from "./web-keyring.js";
 import { $isWebSecretKey } from "./web-secret-key.js";

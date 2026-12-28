@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
+
 import { $parseForwarded, $parseXForwardedFor, $pickFromRight } from "./chain.js";
 import { $isTrusted, $parseIp, $parseNode, $parseSubnet } from "./ip.js";
 import type { ParsedIp, Subnet } from "./ip.js";

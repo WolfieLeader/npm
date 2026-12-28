@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
+
 import { getClientIp } from "~/index.js";
 import type { GetClientIpOptions, IpRequest } from "~/index.js";
 

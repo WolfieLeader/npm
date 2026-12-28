@@ -5,6 +5,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { build } from "esbuild";
 
 // The pinned workerd's build date, so Dependabot's workerd bumps also move the compatibility date forward.

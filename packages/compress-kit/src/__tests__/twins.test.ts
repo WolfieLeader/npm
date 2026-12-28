@@ -1,6 +1,7 @@
 import type { Result } from "@internal/helpers";
 import { $fmtResultErr } from "@internal/helpers";
 import { expect, test } from "vitest";
+
 import * as compressKit from "~/index.js";
 
 type Fn = (...args: unknown[]) => unknown;

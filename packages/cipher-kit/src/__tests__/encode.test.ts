@@ -1,6 +1,9 @@
 import type { Buffer } from "node:buffer";
+
 import { describe, expect, test } from "vitest";
+
 import { nodeKit, webKit } from "~/export.js";
+
 import { data, repeated } from "./__helpers__.js";
 
 describe("Encoding", () => {

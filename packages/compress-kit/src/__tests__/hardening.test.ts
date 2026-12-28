@@ -1,5 +1,7 @@
 import { deflateSync } from "node:zlib";
+
 import { describe, expect, test } from "vitest";
+
 import { compress, decompress, tryCompress, tryCompressObj, tryDecompress, tryDecompressObj } from "~/index.js";
 import type { CompressOptions, DecompressOptions } from "~/index.js";
 

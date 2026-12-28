@@ -1,7 +1,10 @@
 import nodeCrypto from "node:crypto";
+
 import { describe, expect, test } from "vitest";
+
 import { nodeKit, webKit } from "~/export.js";
 import type { CipherEncoding, Encoding } from "~/helpers/types.js";
+
 import { failure, secret } from "./__helpers__.js";
 
 const CIPHER_ENCODINGS = ["base64", "base64url", "hex"] as const satisfies readonly CipherEncoding[];

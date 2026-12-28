@@ -1,7 +1,9 @@
 import { $err, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $validateKeyringInput, $validateKeyringShape } from "~/helpers/envelope.js";
 import type { KeyringInput } from "~/helpers/types.js";
+
 import { $isNodeSecretKey } from "./node-secret-key.js";
 import type { NodeSecretKey } from "./node-secret-key.js";
 

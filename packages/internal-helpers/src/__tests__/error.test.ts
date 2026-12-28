@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import type { Result } from "~/error.js";
 import { $err, $fmtError, $fmtResultErr, $ok } from "~/error.js";
 

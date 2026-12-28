@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
+
 import { DEFAULT_TRUSTED_PROXIES, getClientIp, getClientIpMiddleware } from "~/index.js";
 import type { GetClientIpOptions, IpRequest } from "~/index.js";
 
@@ -342,9 +343,10 @@ describe("getClientIp", () => {
     test("app.use(getClientIp) populates req and calls next()", () => {
       const req = behindProxy({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" });
       const next = vi.fn<() => void>();
-      const result = getClientIp(req, {}, next);
+      const middleware = vi.fn<(...args: [typeof req, object, () => void]) => void>(getClientIp);
+      middleware(req, {}, next);
 
-      expect(result).toBeUndefined();
+      expect(middleware).toHaveReturnedWith(undefined);
       expect(req.clientIp).toBe("203.0.113.9");
       expect(req.clientIps).toStrictEqual(["203.0.113.9", PROXY]);
       expect(next).toHaveBeenCalledOnce();

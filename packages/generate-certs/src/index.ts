@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+
 import { $checkCerts, $secureKeyMode } from "./check.js";
 import { $backupFile, $generateCerts } from "./generate.js";
 import { $withLock } from "./lock.js";

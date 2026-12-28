@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import {
   getKeyId,
   KEYRING_ENCRYPTED_REGEX,
@@ -8,6 +9,7 @@ import {
   webKit,
 } from "~/export.js";
 import type { KeyringInput, NodeKeyring, NodeSecretKey, WebKeyring, WebSecretKey } from "~/export.js";
+
 import { data, failure, runtimeFailure, secret, smallObj } from "./__helpers__.js";
 
 const secretA = `${secret}-key-A`;

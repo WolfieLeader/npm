@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import { tryDecompress, tryDecompressObj } from "~/index.js";
 import type { DecompressOptions } from "~/index.js";
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import { getClientIp } from "~/index.js";
 import type { IpRequest } from "~/index.js";
 

@@ -25,6 +25,7 @@ import {
   Z_RLE,
 } from "pako";
 import type { Z_Strategy, ZStream } from "pako";
+
 import type { CompressEncoding, CompressOptions, DecompressOptions } from "./types.js";
 
 const STRATEGIES = Object.freeze({

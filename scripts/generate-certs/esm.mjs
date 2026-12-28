@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+
 import { generateCerts } from "generate-certs";
 
 assert.equal(typeof generateCerts, "function");

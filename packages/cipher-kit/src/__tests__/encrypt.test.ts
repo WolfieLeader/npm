@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+
 import { matchEncryptedPattern, nodeKit, webKit } from "~/export.js";
+
 import {
   cipherPattern,
   data,

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+
 import { tryCompress, tryDecompress, tryDecompressObj } from "~/index.js";
+
 import { anyString } from "./__helpers__.js";
 
 describe("Compression strategy roundtrips", () => {

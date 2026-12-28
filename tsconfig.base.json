@@ -1,36 +1,23 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
+  // coding-kit holds the strict base. The options here are stricter than it, or needed by the published packages.
+  "extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json"],
   "compilerOptions": {
+    // engines.node starts at Node 20.19, which lacks what esnext adds.
     "target": "ES2023",
     "lib": ["ES2023"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "moduleDetection": "force",
-    "noPropertyAccessFromIndexSignature": true,
-    "allowUnreachableCode": false,
-    "allowUnusedLabels": false,
-    "types": ["node"],
-    "resolveJsonModule": true,
+    // Relative imports name the `.js` file. tools/lint-rules turns this on, because Node runs its `.ts` files directly.
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": false,
 
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitReturns": true,
-    "noImplicitOverride": true,
+    "skipLibCheck": false,
 
-    "verbatimModuleSyntax": true,
     "isolatedModules": true,
-    "erasableSyntaxOnly": true,
-    "noUncheckedSideEffectImports": true,
     "isolatedDeclarations": true,
     "declaration": true,
-
-    "noEmit": true,
-    "noErrorTruncation": true,
-    "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": false
+    "noErrorTruncation": true
   }
 }

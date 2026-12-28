@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+
 import {
   $err,
   $ok,
@@ -6,6 +7,7 @@ import {
   $convertStrToBytes as $sharedStrToBytes,
 } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import type { Encoding } from "~/helpers/types.js";
 import { $encodingErr, $isEncoding } from "~/helpers/validate.js";
 

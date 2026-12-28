@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+
 import { tryCompress, tryCompressObj, tryDecompress, tryDecompressObj } from "~/index.js";
+
 import { DEFLATED, data, largeObj, repeated, smallObj, stored, stringMatching } from "./__helpers__.js";
 
 describe("Compress Test", () => {

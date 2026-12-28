@@ -1,10 +1,13 @@
 import type { Buffer } from "node:buffer";
 import nodeCrypto from "node:crypto";
+
 import { $err, $fmtError, $ok } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import type { HmacOptions, VerifyHmacOptions } from "~/helpers/types.js";
 import { $validateHmac, $validateVerifyHmac } from "~/helpers/validate-hmac.js";
 import type { VerifyHmacInput } from "~/helpers/validate-hmac.js";
+
 import { $convertBytesToStr } from "./node-encode.js";
 
 export function $hmac(data: unknown, key: unknown, options: HmacOptions): Result<string> {

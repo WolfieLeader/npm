@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
+
 import { compress, compressObj, decompress, decompressObj, tryCompress, tryDecompress } from "~/index.js";
 import type { CompressOptions, DecompressOptions } from "~/index.js";
+
 import { anyString } from "./__helpers__.js";
 
 describe("Compress Error Paths", () => {

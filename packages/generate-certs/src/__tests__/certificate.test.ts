@@ -1,7 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+
 import { describe, expect, it } from "vitest";
+
 import { $certificate, $tbsCertificate } from "~/certificate.js";
+
 import { parseDer } from "./__helpers__.js";
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");

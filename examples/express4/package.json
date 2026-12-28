@@ -5,7 +5,7 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware -c ../../.oxlintrc.json ."
+    "lint": "oxlint --type-aware -c ../../oxlint.config.ts ."
   },
   "dependencies": {
     "express": "catalog:express4",

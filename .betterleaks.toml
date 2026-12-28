@@ -1,0 +1,32 @@
+# Betterleaks config: copy to the repository root as .betterleaks.toml. Betterleaks loads no config
+# on its own, so verify.ts, the security workflow and the Go Makefile pass --config.
+title = "coding-kit"
+minVersion = "2.0.3"
+
+# Tests, fixtures, docs, `.example` files and local compose files hold sample credentials on purpose.
+# A provider-format token or a private key (confidence high) fails anywhere; a generic password, key
+# or credential URL (low or medium) fails only outside those paths.
+# A finding that is no secret takes a line in .betterleaksignore: the SHA-256 of the exact value, from
+# `printf '%s' "$VALUE" | betterleaks fingerprint`, with a comment saying what it is.
+filter = '''
+finding.confidence != "high" && matchesAny(attributes.path, [
+  `(^|/)(tests?|__tests__|testdata|testing|fixtures?|e2e|examples?)/`,
+  `\.(test|spec|e2e)\.[cm]?[jt]sx?$`,
+  `_test\.go$`,
+  `\.mdx?$`,
+  `\.example$`,
+  `(^|/)(docker-)?compose[^/]*\.ya?ml$`
+])
+'''
+
+[extend]
+useDefault = true
+
+# The built-in `planetscale-api-token` reports a token only near its ID, so a token alone passed.
+[[rules]]
+id = "planetscale-service-token"
+description = "Found a PlanetScale service token, which can read and change databases."
+confidence = "high"
+regex = '''\bpscale_tkn_[\w=.-]{32,64}'''
+keywords = ["pscale_tkn_"]
+filter = '''entropy(finding["secret"]) <= 3.0 || !(finding["secret"] matches "[0-9]")'''

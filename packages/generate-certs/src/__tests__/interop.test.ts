@@ -7,7 +7,9 @@ import type { AddressInfo } from "node:net";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { generateCerts } from "../index.js";
 
 /** Whether this host can listen on `address`. Some containers have no IPv6 loopback. */

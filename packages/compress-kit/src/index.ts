@@ -1,5 +1,6 @@
 import { $fmtResultErr } from "@internal/helpers";
 import type { Result } from "@internal/helpers";
+
 import { $compress, $compressObj, $decompress, $decompressObj } from "./compress.js";
 import type { CompressOptions, DecompressOptions } from "./types.js";
 

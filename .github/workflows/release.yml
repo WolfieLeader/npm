@@ -1,8 +1,11 @@
 name: Release
 
 # Publishes one package to npm through trusted publishing (OIDC): no npm token exists to leak.
-# npm attaches provenance automatically for a public package published from a public repository.
-# Runs only when the owner starts it by hand, from main, in the `npm` environment.
+# Runs only when the owner starts it by hand, from main:
+# - `verify` runs on `main` with no secrets or OIDC token: checks version + CHANGELOG.md, builds, tests, smoke-tests, and packs.
+# - `publish` runs in the `npm` environment with `id-token: write`, checks out no repo code, inspects the packed tarball manifest,
+#   and publishes directly via npm Trusted Publishing (`--provenance`).
+# - `release` creates or updates the `<package>@<version>` GitHub Release from the package's `CHANGELOG.md`.
 on:
   workflow_dispatch:
     inputs:
@@ -12,8 +15,7 @@ on:
         type: choice
         options: [cipher-kit, compress-kit, generate-certs, get-client-ip, modern-cookies]
 
-permissions:
-  contents: read
+permissions: {}
 
 # One group per package: GitHub keeps one pending run per group and cancels older pending ones,
 # so a shared group dropped every release queued behind another. Runs for the same package still never overlap.
@@ -26,15 +28,15 @@ env:
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  publish:
-    name: Publish ${{ inputs.package }}
+  verify:
+    name: Verify and pack ${{ inputs.package }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: npm
     permissions:
-      contents: read # check out the code
-      id-token: write # mint the OIDC token npm exchanges for a one-time publish credential
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,30 +46,121 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-          registry-url: https://registry.npmjs.org
+      - name: Read version and release notes
+        id: meta
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          version=$(jq -r .version "packages/$PACKAGE/package.json")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$PACKAGE $version is neither x.y.z nor x.y.z-beta.N"
+            exit 1
+          fi
+          if npm view "$PACKAGE@$version" version >/dev/null 2>&1; then
+            echo "::error::$PACKAGE@$version is already published on npm — bump its package.json first."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/release"
+          awk -v title="## $version" '/^## /{found = $0 == title; next} found' "packages/$PACKAGE/CHANGELOG.md" > "$RUNNER_TEMP/release/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release/notes.md"; then
+            echo "::error::packages/$PACKAGE/CHANGELOG.md has nothing under \"## $version\"."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       # The build runs publint and attw; the tests and the packed-tarball smoke test run on what ships.
-      - name: Build and test
+      - name: Build, test and pack
         env:
           PACKAGE: ${{ inputs.package }}
         run: |
           pnpm exec turbo run build test --filter "$PACKAGE"
           pnpm smoke "$PACKAGE"
-      # The version picks the npm tag: x.y.z goes to `latest`, x.y.z-beta.N to `beta`, anything else fails.
-      # npm refuses a prerelease without --tag, and a beta must never become what `npm install` picks.
-      # pnpm pack rewrites catalog: and workspace: specifiers; npm publish then handles OIDC and provenance.
-      - name: Publish
+          # pnpm pack rewrites catalog: and workspace: specifiers into the tarball that npm publishes.
+          tarball=$(pnpm --filter "$PACKAGE" pack --pack-destination "$RUNNER_TEMP/release" | tail -n 1)
+          mv "$tarball" "$RUNNER_TEMP/release/package.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ inputs.package }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish ${{ inputs.package }}
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write # mint the OIDC token npm exchanges for a one-time publish credential
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ inputs.package }}
+          path: ${{ runner.temp }}/release
+      - name: Inspect tarball manifest as data
         env:
-          PACKAGE: ${{ inputs.package }}
+          EXPECTED_PACKAGE: ${{ inputs.package }}
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          version=$(jq -r .version "packages/$PACKAGE/package.json")
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            tag=latest
-          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
-            tag=beta
-          else
-            echo "::error::$PACKAGE $version is neither x.y.z nor x.y.z-beta.N"
+          tarball="$RUNNER_TEMP/release/package.tgz"
+          IFS=$'\t' read -r pkg_name pkg_version has_install_scripts < <(
+            tar -xzOf "$tarball" package/package.json |
+              jq -r '[.name, .version, ((.scripts // {}) | (has("preinstall") or has("install") or has("postinstall")))] | @tsv'
+          )
+          if [ "$pkg_name" != "$EXPECTED_PACKAGE" ] || [ "$pkg_version" != "$EXPECTED_VERSION" ]; then
+            echo "::error::Unexpected tarball manifest: $pkg_name@$pkg_version (expected $EXPECTED_PACKAGE@$EXPECTED_VERSION)."
             exit 1
           fi
-          tarball=$(pnpm --filter "$PACKAGE" pack --pack-destination "$RUNNER_TEMP" | tail -n 1)
-          npm publish "$tarball" --access public --tag "$tag"
+          gyp=$(tar -tzf "$tarball" | grep -E '^[^/]+/[^/]*\.gyp$' || true)
+          if [ "$has_install_scripts" != "false" ] || [ -n "$gyp" ]; then
+            echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
+            exit 1
+          fi
+      # Without --tag, npm makes a stable release `latest` and refuses an older version.
+      # A beta gets --tag beta so it never becomes what `npm install` picks.
+      - name: Publish with OIDC provenance
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          args=(--provenance --access public)
+          if [[ "$VERSION" == *-beta.* ]]; then
+            args+=(--tag beta)
+          fi
+          printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish "$RUNNER_TEMP/release/package.tgz" "${args[@]}"
+
+  release:
+    name: Write GitHub Release
+    needs: [verify, publish]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ inputs.package }}
+          path: ${{ runner.temp }}/release
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          tag="${PACKAGE}@${VERSION}"
+          args=(--target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/release/notes.md")
+          if [[ "$VERSION" == *-beta.* ]]; then
+            args+=(--prerelease)
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
+          else
+            gh release create "$tag" "${args[@]}"
+          fi

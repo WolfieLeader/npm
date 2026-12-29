@@ -393,7 +393,7 @@ describe("error logging", () => {
     setCookie(failingRes("Serialize\nfailed"), "token", "value", { logger });
     expect(logger).toHaveBeenLastCalledWith('Error setting cookie "token": Serialize failed');
     setCookie(mockRes(), "token\nname", "value", { logger });
-    expect(logger).toHaveBeenLastCalledWith('Error setting cookie "token name": argument name is invalid: token name');
+    expect(logger).toHaveBeenLastCalledWith('Error setting cookie "token name": cookie name is invalid: token name');
   });
 
   test("replaces every ASCII control character and keeps other characters", () => {

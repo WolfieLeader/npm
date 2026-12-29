@@ -28,6 +28,7 @@ updates:
         update-types: [minor, patch]
     # examples/express4 stays on Express 4 on purpose: it proves the packages still work there.
     # node-floor stays on @types/node 20.19 on purpose: it matches engines.node while the default catalog tracks latest.
+    # fast-check 5 requires Node >= 22.12, while CI tests against the Node 20.19 floor.
     # Move to a new major by hand.
     ignore:
       - dependency-name: express
@@ -35,6 +36,8 @@ updates:
       - dependency-name: "@types/express"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: fast-check
         update-types: ["version-update:semver-major"]
     commit-message:
       prefix: build
